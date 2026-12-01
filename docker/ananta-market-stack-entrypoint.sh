@@ -158,6 +158,19 @@ http {
 
     client_max_body_size 25m;
 
+    location ~ ^/api/v1/desktop-audio/(pairing|releases|devices)(/|\$) {
+      proxy_pass http://127.0.0.1:$FRONTEND_PORT;
+      proxy_http_version 1.1;
+      proxy_set_header Host \$http_host;
+      proxy_set_header X-Forwarded-Host \$http_host;
+      proxy_set_header X-Real-IP \$remote_addr;
+      proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto \$scheme;
+      proxy_read_timeout 3600s;
+      proxy_send_timeout 3600s;
+      proxy_buffering off;
+    }
+
     location /api/v1/ {
       proxy_pass http://$BACKEND_HOST:$BACKEND_PORT/api/v1/;
       proxy_http_version 1.1;

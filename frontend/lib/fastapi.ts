@@ -38,9 +38,9 @@ async function fetchBackend(path: string, init: RequestInit): Promise<Response> 
  *
  * Forwards user identity and session headers when a session exists.
  */
-const getRequestAuthenticatedBackendHeaders = cache(async (): Promise<Headers> => {
+export async function getBackendHeadersForRequest(incoming: Headers): Promise<Headers> {
     const session = await auth.api.getSession({
-        headers: await headers()
+        headers: incoming
     });
 
     const requestHeaders = new Headers();
@@ -59,7 +59,9 @@ const getRequestAuthenticatedBackendHeaders = cache(async (): Promise<Headers> =
     }
 
     return requestHeaders;
-});
+}
+
+const getRequestAuthenticatedBackendHeaders = cache(async () => getBackendHeadersForRequest(new Headers(await headers())));
 
 export async function getAuthenticatedBackendHeaders(): Promise<Headers> {
     return new Headers(await getRequestAuthenticatedBackendHeaders());

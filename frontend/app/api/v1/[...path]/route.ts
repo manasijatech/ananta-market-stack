@@ -10,6 +10,7 @@ type RouteContext = {
 };
 
 const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
+const DESKTOP_SESSION_HEADERS = new Set(["x-user-id", "x-user-email", "x-user-name", "x-market-stack-session"]);
 const HOP_BY_HOP_HEADERS = new Set([
     "connection",
     "content-length",
@@ -32,10 +33,13 @@ async function proxyApiRequest(request: NextRequest, context: RouteContext): Pro
     const targetUrl = new URL(`${getInternalApiBaseUrl()}/${path.map(encodeURIComponent).join("/")}`);
     targetUrl.search = requestUrl.search;
 
-    const isDesktopRelease = path[0] === "desktop-audio" && path[1] === "releases";
+    const isDesktop = path[0] === "desktop-audio";
+    const isDesktopRelease = isDesktop && path[1] === "releases";
     const headers = await getAuthenticatedBackendHeaders();
     request.headers.forEach((value, key) => {
-        if (isDesktopRelease && !["accept", "range", "if-none-match"].includes(key.toLowerCase())) return;
+        const name = key.toLowerCase();
+        if (isDesktop && DESKTOP_SESSION_HEADERS.has(name)) return;
+        if (isDesktopRelease && !["accept", "range", "if-none-match"].includes(name)) return;
         if (shouldForwardHeader(key)) {
             headers.set(key, value);
         }
