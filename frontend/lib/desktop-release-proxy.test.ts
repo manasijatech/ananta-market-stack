@@ -85,6 +85,22 @@ describe("desktop companion HTTP proxy", () => {
         expect(await response.json()).toEqual({ device_id: "device", device_token: "device-token" });
     });
 
+    it("derives desktop member identity from the session", async () => {
+        const path = "desktop-audio/pairing/start";
+        vi.mocked(getAuthenticatedBackendHeaders).mockResolvedValueOnce(new Headers({ "x-user-id": "viewer" }));
+        fetchUpstream.mockResolvedValueOnce(Response.json({}));
+
+        await POST(request(path, {
+            method: "POST",
+            headers: { "x-user-id": "other-user", "x-market-stack-session": "client-supplied" },
+            body: "{}"
+        }), route(path));
+
+        const headers = new Headers(fetchUpstream.mock.calls[0][1]?.headers);
+        expect(headers.get("x-user-id")).toBe("viewer");
+        expect(headers.has("x-market-stack-session")).toBe(false);
+    });
+
     it.each(["pending", "releases/channel.json"])("forwards the device bearer to %s", async (routeName) => {
         const path = `desktop-audio/devices/current/${routeName}`;
         const result = routeName === "pending" ? [] : { payload: "signed-payload", signature: "signature" };
