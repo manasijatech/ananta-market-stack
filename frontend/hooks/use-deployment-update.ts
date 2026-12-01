@@ -22,6 +22,8 @@ export function useDeploymentUpdateStatus() {
     return useQuery({
         queryKey: queryKeys.deployment.updateStatus(),
         queryFn: getDeploymentUpdateStatus,
-        staleTime: FIVE_MINUTES_MS
+        staleTime: FIVE_MINUTES_MS,
+        refetchInterval: query => query.state.data?.checks_enabled === false ? false : 30 * 60 * 1000,
+        refetchIntervalInBackground: false
     });
 }

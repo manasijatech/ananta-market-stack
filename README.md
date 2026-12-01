@@ -108,6 +108,7 @@ Use `docker compose down -v` only when you intentionally want to delete Docker-m
 ## Documentation
 
 - [Published Docker image](docs/docker-image.md) - fastest single-image setup, Railway settings, safe updates, backups, and manual/GitHub publishing.
+- [Desktop installers and updates](docs/desktop-releases.md) - mirror signed companion releases for paired devices.
 - [Self-hosting guide](docs/self-hosting.md) - source/Compose setup, production domains, generated secrets, Redis, backups, and troubleshooting.
 - [Environment reference](docs/environment.md) - required domain/auth/API variables for Docker, Railway, broker callbacks, Redis, and hosted API settings.
 - [Development setup](docs/development.md) - native or Docker Compose Watch dev, local env files, workers, migrations, and checks.
