@@ -9,12 +9,31 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.deps import get_current_user
+from app.deps import get_current_principal, get_current_user
+from app.services.rbac import Principal, require_active_member
 from app.services import desktop_audio as svc
+from app.api.v1.desktop_releases import router as release_router
 from db.models import User, UserAlertChannel, UserAlertChannelDelivery, UserAlertNotification
 from db.session import SessionLocal, get_db
 
 router = APIRouter()
+
+
+def require_release_device(authorization: str | None = Header(default=None)):
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and token:
+        with SessionLocal() as db:
+            if svc.authenticate_device(db, token) is not None:
+                return
+    raise HTTPException(401, "Pair this device with Ananta to check desktop releases.")
+
+
+def require_release_member(principal: Principal = Depends(get_current_principal)):
+    require_active_member(principal)
+
+
+router.include_router(release_router, dependencies=[Depends(require_release_member)])
+router.include_router(release_router, prefix="/devices/current", dependencies=[Depends(require_release_device)])
 
 
 class PairingStartIn(BaseModel):

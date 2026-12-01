@@ -32,8 +32,10 @@ async function proxyApiRequest(request: NextRequest, context: RouteContext): Pro
     const targetUrl = new URL(`${getInternalApiBaseUrl()}/${path.map(encodeURIComponent).join("/")}`);
     targetUrl.search = requestUrl.search;
 
+    const isDesktopRelease = path[0] === "desktop-audio" && path[1] === "releases";
     const headers = await getAuthenticatedBackendHeaders();
     request.headers.forEach((value, key) => {
+        if (isDesktopRelease && !["accept", "range", "if-none-match"].includes(key.toLowerCase())) return;
         if (shouldForwardHeader(key)) {
             headers.set(key, value);
         }
@@ -52,6 +54,7 @@ async function proxyApiRequest(request: NextRequest, context: RouteContext): Pro
 
     const responseHeaders = new Headers();
     upstream.headers.forEach((value, key) => {
+        if (isDesktopRelease && !["accept", "range", "if-none-match"].includes(key.toLowerCase())) return;
         if (shouldForwardHeader(key)) {
             responseHeaders.set(key, value);
         }
