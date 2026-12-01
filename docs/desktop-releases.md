@@ -13,3 +13,9 @@ python3 scripts/sync-desktop-release.py --destination /path/to/desktop-releases
 The operator's GitHub CLI needs read access to the private desktop release repository. Keep that access on the operator host. For an offline deployment use `--source /path/to/downloaded-release`. The sync checks the Ed25519 signature and each artifact's SHA-512 before publishing the channel atomically. An hourly or daily operator timer can run the same command; when current it skips the download. The app and API need no GitHub token.
 
 Check `/api/v1/desktop-audio/releases` while signed in, then download the installer for the target platform. Keep at least the previous version directory so in-progress downloads can finish.
+
+## GitHub Packages
+
+An operator with ORAS 1.4+ can mirror the desktop OCI package using
+`python3 scripts/sync-desktop-release.py --registry ghcr.io/manasijatech/ananta-desktop --destination /path/to/desktop-releases`.
+The stable tag is `desktop-stable`. A specific release uses `--tag vX.Y.Z`. The mirror verifies the signed index before fetching installer layers. A current mirror checks only the small release descriptors. Private packages require an operator registry login. The desktop client always uses the connected server.

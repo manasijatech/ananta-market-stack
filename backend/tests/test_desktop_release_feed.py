@@ -43,6 +43,7 @@ def test_release_mirror_and_downloads(tmp_path, monkeypatch):
     assert client.get("/releases").status_code == 404
     assert sync.stage(source, dest, "0.1.0") == "0.1.0"
     assert sync.stage(source, dest, "0.1.0") == "0.1.0"
+    assert (dest / "0.1.0").stat().st_mode & 0o005 == 0o005
     assert client.get("/releases/channel.json").content == raw
     href = client.get("/releases").json()["files"][0]["href"].removeprefix("/api/v1/desktop-audio")
     assert client.get(href).content == write.read_bytes()
