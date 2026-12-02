@@ -4,11 +4,13 @@ import asyncio
 import json
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.deps import get_current_user
+from app.services.alert_link_session import alert_link_member
+from app.services.rbac import ensure_principal, require_workspace_permission
 from app.schemas.alert import (
     AlertNotificationOut,
     AlertNotificationTestIn,
@@ -56,8 +58,6 @@ def mark_read(
 ) -> AlertNotificationOut:
     row = alert_svc.mark_alert_notification_read(db, user.id, notification_id)
     if row is None:
-        from fastapi import HTTPException
-
         raise HTTPException(status_code=404, detail="alert notification not found")
     return row
 
@@ -152,3 +152,20 @@ async def stream_alert_notifications(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get("/{notification_id}", response_model=AlertNotificationOut)
+def get_notification(
+    notification_id: str,
+    db: Session = Depends(get_db),
+    active_session: str = Header("", alias="X-Market-Stack-Session"),
+) -> AlertNotificationOut:
+    user_id = alert_link_member(db, active_session)
+    user = db.get(User, user_id) if user_id else None
+    if user is None:
+        raise HTTPException(status_code=401, detail="Active session required.")
+    require_workspace_permission(ensure_principal(db, user), "alerts.view")
+    row = alert_svc.get_alert_notification(db, user.id, notification_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="alert notification not found")
+    return row

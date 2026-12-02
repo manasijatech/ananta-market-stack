@@ -1,3 +1,4 @@
+import { alertAuthPath, alertLinkId, alertLinkPath, alertReturnPath } from "./lib/alert-link";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
@@ -61,23 +62,35 @@ export function proxy(request: NextRequest): NextResponse {
     const { pathname } = request.nextUrl;
     const hasSession = hasSessionCookie(request);
 
+    const ids = request.nextUrl.searchParams.getAll("alertId");
+    const alertId = ids.length === 1 ? alertLinkId(ids[0]) : null;
+
+    const next = pathname === "/alerts-workspace" ? alertLinkPath(alertId) : null;
+
     if (pathname === "/") {
         return redirectTo(request, hasSession ? "/broker-connections" : "/auth/sign-in");
     }
 
     if (!hasSession && isProtectedRoute(pathname)) {
-        return redirectTo(request, "/auth/sign-in");
+        return redirectTo(request, alertAuthPath("/auth/sign-in", next));
     }
 
     if (pathname === "/pending-approval") {
-        return hasSession ? NextResponse.next() : redirectTo(request, "/auth/sign-in");
+        return hasSession ? NextResponse.next() : redirectTo(request, alertAuthPath("/auth/sign-in", request.nextUrl.searchParams.get("next")));
     }
 
+    if (pathname === "/auth/sign-in" && alertReturnPath(request.nextUrl.searchParams.get("next"))) {
+        // Verify even a stale cookie in the page before deciding where to send the user.
+        return NextResponse.next();
+    }
     if (hasSession && AUTH_ROUTES.includes(pathname as (typeof AUTH_ROUTES)[number])) {
         return redirectTo(request, "/broker-connections");
     }
 
-    return NextResponse.next();
+    const headers = new Headers(request.headers);
+    headers.delete("x-ananta-alert-return");
+    if (next) headers.set("x-ananta-alert-return", next);
+    return NextResponse.next({ request: { headers } });
 }
 
 export const config = {

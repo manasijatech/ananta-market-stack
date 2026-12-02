@@ -1,12 +1,13 @@
 import json
 from datetime import timedelta
 from types import SimpleNamespace
+from uuid import uuid4
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.services import desktop_audio
-from db.models import DesktopAudioPairing, User
+from app.services import alerts, desktop_audio
+from db.models import DesktopAudioDevice, DesktopAudioPairing, User, UserAlertChannelDelivery, UserAlertNotification
 from db.session import Base
 
 
@@ -215,3 +216,35 @@ def test_edge_voice_list_is_cached(monkeypatch):
     assert calls["count"] == 1
     assert first == second
     assert first[0]["short_name"] == "en-US-EmmaMultilingualNeural"
+
+
+def test_delivery_opens_original_notification_after_audio_expires(monkeypatch, tmp_path):
+    events = []
+
+    async def capture(device_id, event):
+        events.append((device_id, event))
+
+    monkeypatch.setattr(desktop_audio, "_broadcast", capture)
+    with _db() as db:
+        user = User(id="owner")
+        db.add(user)
+        db.flush()
+        device = DesktopAudioDevice(id=str(uuid4()), user_id=user.id, token_hash="fixture")
+        notice = UserAlertNotification(id=str(uuid4()), user_id=user.id, title="Price alert", message="Historical reading")
+        db.add_all([device, notice])
+        db.flush()
+        delivery = UserAlertChannelDelivery(id=str(uuid4()), notification_id=notice.id, channel_type="desktop_audio")
+        db.add(delivery)
+        db.flush()
+        assets = desktop_audio._create_assets(
+            db, devices=[device], notification=notice, delivery=delivery, text=notice.message, speech={},
+            expires_at=desktop_audio._now() - timedelta(seconds=1), model_id="web_speech", voice="",
+            response_format="web_speech", file_path=str(tmp_path / "expired"),
+        )
+        device_id, event = events[0]
+        assert device_id == device.id
+        assert event["notification_id"] == notice.id
+        assert event["asset_id"] == assets[0].id
+        assert event["notification_id"] not in {event["asset_id"], delivery.id}
+        assert desktop_audio.cleanup_expired_audio_assets(db)["deleted_rows"] == 1
+        assert alerts.get_alert_notification(db, user.id, event["notification_id"]).message == notice.message

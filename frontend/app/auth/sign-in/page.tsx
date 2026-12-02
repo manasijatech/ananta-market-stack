@@ -1,11 +1,13 @@
+import { alertReturnPath } from "@/lib/alert-link";
 import { AuthSignInView } from "@/components/auth/auth-views";
 import { AuthSplitLayout } from "@/components/auth/auth-split-layout";
 import { redirect } from "next/navigation";
 import { redirectIfAuthenticated } from "@/lib/auth-guards";
 import { getSignupStatus } from "@/service/actions/rbac";
 
-export default async function SignInPage() {
-    await redirectIfAuthenticated();
+export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
+    const next = alertReturnPath((await searchParams).next);
+    await redirectIfAuthenticated(next);
 
     const signupStatus = await getSignupStatus().catch(() => ({ has_admin: true }));
 
@@ -15,7 +17,7 @@ export default async function SignInPage() {
 
     return (
         <AuthSplitLayout>
-            <AuthSignInView />
+            <AuthSignInView next={next} />
         </AuthSplitLayout>
     );
 }

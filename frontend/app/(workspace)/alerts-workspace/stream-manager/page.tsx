@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
 export default async function StreamManagerPage() {
-    redirect("/settings#stream-manager");
+    redirect("/settings?section=stream-manager");
 }

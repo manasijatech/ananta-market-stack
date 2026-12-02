@@ -1,5 +1,6 @@
 "use client";
 
+import { alertAuthPath, alertReturnPath } from "@/lib/alert-link";
 import { authMutationKeys } from "@better-auth-ui/core";
 import { useAuth, useFetchOptions, useSignInEmail } from "@better-auth-ui/react";
 import { IconEye, IconEyeOff } from "@tabler/icons-react";
@@ -26,11 +27,12 @@ import { resolvePostAuthRoute } from "@/service/actions/auth-routing";
 import { signInWithEmailAction } from "@/service/actions/auth-session";
 
 export type SignInFormProps = {
+    next?: string | null;
     socialLayout?: SocialLayout;
     socialPosition?: "top" | "bottom";
 };
 
-export function SignInForm({ socialLayout, socialPosition = "bottom" }: SignInFormProps) {
+export function SignInForm({ next, socialLayout, socialPosition = "bottom" }: SignInFormProps) {
     const {
         authClient,
         basePaths,
@@ -65,7 +67,7 @@ export function SignInForm({ socialLayout, socialPosition = "bottom" }: SignInFo
         onSuccess: () => {
             setIsRedirecting(true);
             void (async () => {
-                const destination = await resolvePostAuthRoute().catch(() => "/broker-connections");
+                const destination = await resolvePostAuthRoute(next).catch(() => alertReturnPath(next) ? alertAuthPath("/pending-approval", next) : "/broker-connections");
                 window.location.assign(destination);
             })();
         }
@@ -119,6 +121,7 @@ export function SignInForm({ socialLayout, socialPosition = "bottom" }: SignInFo
 
             {emailAndPassword?.enabled ? (
                 <form className="grid gap-5" method="POST" action={signInWithEmailAction} onSubmit={handleSubmit}>
+                    {next ? <input type="hidden" name="next" value={next} /> : null}
                     <FieldGroup className="gap-3.5">
                         <Field data-invalid={!!fieldErrors.email}>
                             <FieldLabel htmlFor="sign-in-email">{localization.auth.email}</FieldLabel>

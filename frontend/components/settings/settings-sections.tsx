@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ComponentProps } from "react";
+import { useEffect, useMemo, type ComponentProps } from "react";
 import {
     IconBellRinging,
     IconDatabase,
@@ -10,6 +10,7 @@ import {
     IconRobot,
     IconSettings2
 } from "@tabler/icons-react";
+import { useSearchParams } from "next/navigation";
 import type { TablerIcon } from "@tabler/icons-react";
 import { ChannelSettings } from "@/components/alerts/channel-settings";
 import { StreamManager } from "@/components/alerts/stream-manager";
@@ -18,6 +19,7 @@ import { AgentSkillsSettings } from "@/components/settings/agent-skills-settings
 import { SystemConfigPanel } from "@/components/system/system-config-panel";
 import { PageContainer } from "@/components/ui/page-container";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { canonicalSettingsUrl, selectedSettingsSection, settingsSectionUrl } from "@/lib/settings-section";
 import { cn } from "@/lib/utils";
 import type { OpenRouterModel } from "@/service/actions/llm-models";
 import type { AlertChannel, DesktopAudioDevice, LiveStreamsStatus, LiveSubscription } from "@/service/types/alerts";
@@ -128,14 +130,6 @@ const sections: Array<{
 
 const sectionGroups: Array<(typeof sections)[number]["group"]> = ["Workspace", "Live Data", "Developer"];
 
-function sectionFromHash(): SettingsSection {
-    if (typeof window === "undefined") {
-        return "broker-data";
-    }
-    const hash = window.location.hash.replace("#", "");
-    return sections.some((section) => section.value === hash) ? (hash as SettingsSection) : "broker-data";
-}
-
 export function SettingsSections({
     config,
     permissions,
@@ -152,25 +146,24 @@ export function SettingsSections({
         () => sections.filter((section) => section.value !== "mcp" || permissions.canUseMcp || permissions.canManageMcp),
         [permissions.canManageMcp, permissions.canUseMcp]
     );
-    const [activeSection, setActiveSection] = useState<SettingsSection>("broker-data");
+    const visibleIds = useMemo(() => visibleSections.map(section => section.value), [visibleSections]);
+    const searchParams = useSearchParams();
+    const activeSection = selectedSettingsSection(searchParams, visibleIds, "broker-data");
 
     useEffect(() => {
-        const next = sectionFromHash();
-        setActiveSection(visibleSections.some((section) => section.value === next) ? next : visibleSections[0]?.value ?? "broker-data");
-        function handleHashChange() {
-            const changed = sectionFromHash();
-            setActiveSection(
-                visibleSections.some((section) => section.value === changed) ? changed : visibleSections[0]?.value ?? "broker-data"
-            );
+        function migrateLegacyLink() {
+            const destination = canonicalSettingsUrl(new URL(window.location.href), visibleIds);
+            if (destination) window.history.replaceState(null, "", destination);
         }
-        window.addEventListener("hashchange", handleHashChange);
-        return () => window.removeEventListener("hashchange", handleHashChange);
-    }, [visibleSections]);
+        migrateLegacyLink();
+        window.addEventListener("hashchange", migrateLegacyLink);
+        return () => window.removeEventListener("hashchange", migrateLegacyLink);
+    }, [searchParams, visibleIds]);
 
     function changeSection(value: string) {
-        const next = value as SettingsSection;
-        setActiveSection(next);
-        window.history.replaceState(null, "", `#${next}`);
+        const next = visibleIds.find(section => section === value);
+        if (!next || next === activeSection) return;
+        window.history.pushState(null, "", settingsSectionUrl(new URL(window.location.href), next));
     }
 
     const activeMeta = visibleSections.find((section) => section.value === activeSection) ?? visibleSections[0] ?? sections[0];

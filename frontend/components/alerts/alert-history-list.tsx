@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { useMarkAlertNotificationRead } from "@/hooks/use-alert-notifications";
+import { alertLinkPath } from "@/lib/alert-link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AlertNotification, AlertWorkflowRun } from "@/service/types/alerts";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +70,17 @@ function levelBadgeVariant(level: string): "info" | "warning" | "error" | "secon
     return "secondary";
 }
 
+export function MarkAlertReadButton({ id }: { id: string }) {
+    const mutation = useMarkAlertNotificationRead();
+    if (mutation.isSuccess) return <span role="status" className="type-meta">Read</span>;
+    return <div className="flex items-center gap-2">
+        <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate(id)}>
+            {mutation.isPending ? "Marking as read…" : "Mark as read"}
+        </Button>
+        {mutation.isError ? <span role="status" className="type-help">Could not mark this alert as read. Try again.</span> : null}
+    </div>;
+}
+
 export function AlertHistoryList({
     notifications,
     runs
@@ -101,7 +115,7 @@ export function AlertHistoryList({
                             )}
                             key={item.id}
                         >
-                            <div className="type-label">{item.title}</div>
+                            <Link className="type-label hover:underline" href={alertLinkPath(item.id)}>{item.title}</Link>
                             <div className="type-help mt-1">{item.message}</div>
                             {llmOutput(item.payload) ? (
                                 <div className="type-help mt-2 border-l-2 border-border pl-2">

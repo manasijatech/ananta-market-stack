@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
 export default async function AlertSubscriptionsPage() {
-    redirect("/settings#live-subscriptions");
+    redirect("/settings?section=live-subscriptions");
 }
