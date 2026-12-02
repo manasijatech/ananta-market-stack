@@ -1,6 +1,6 @@
 # Desktop companion distribution
 
-Open Settings → Alert delivery → Desktop audio. The Ananta Audio Alerts panel shows the published installers. Choose the download for your computer, then use **Pair desktop app** to connect it. A paired desktop checks the same release channel on startup and every six hours, using its existing device credential. Updating requires an explicit download and restart. A revoked device loses download access. The first upgrade from desktop 0.0.1 uses the installer.
+Open Settings → Alert delivery → Desktop audio. The Ananta Audio Alerts panel shows the published installers. Choose the download for your computer, then use **Pair desktop app** to connect it. Pair each computer separately. Each has its own version and delivery receipts. When a compatible newer version is available, Alert delivery shows which connected computers can update. A paired desktop checks the same release channel on startup and every six hours, using its existing device credential. Updating requires an explicit download and restart. A revoked device loses download access. The first upgrade from desktop 0.0.1 uses the installer.
 
 ## Mirror the stable release
 
@@ -12,11 +12,7 @@ python3 scripts/sync-desktop-release.py --registry ghcr.io/manasijatech/ananta-d
 
 The standalone GHCR package distributes the signed channel and compiled installers for the private desktop repository. Once its package admin enables public access, ORAS can pull it anonymously. Select a specific signed version with `--tag vX.Y.Z` or omit the tag for `desktop-stable`. The mirror checks the Ed25519 signature and each new file's SHA-512 before atomically promoting the channel. A current mirror checks only the release descriptors.
 
-During migration, keep the existing mirror serving downloads until the standalone package passes a fresh anonymous sync. Then update the operator timer to use the command above. New installations can bootstrap the previous signed release using the legacy public package.
-
-```sh
-python3 scripts/sync-desktop-release.py --registry ghcr.io/manasijatech/ananta-market-stack --tag v0.1.0 --destination /path/to/desktop-releases
-```
+Use the standalone desktop package or the private releases in the Desktop repository. The Market Stack package contains server images.
 
 The mirror refuses to replace a newer active release with an older one. An operator can recover the current release offline using `--source /path/to/downloaded-release`, or omit the source options to read private GitHub Releases using an authorized GitHub CLI. GitHub credentials belong on the operator host. Members download through the authenticated stack and paired desktops use their device credentials.
 

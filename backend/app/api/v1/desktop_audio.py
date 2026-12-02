@@ -217,9 +217,13 @@ def disconnect_current(
 def current_pending(
     authorization: str | None = Header(default=None, alias="Authorization"),
     token: str | None = Query(default=None),
+    app_version: str | None = Query(default=None, max_length=32),
+    app_arch: str | None = Query(default=None, max_length=16),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    device = svc.authenticate_device(db, _bearer_token(authorization, token))
+    device = svc.authenticate_device(
+        db, _bearer_token(authorization, token), app_version=app_version, app_arch=app_arch
+    )
     if device is None:
         raise HTTPException(status_code=401, detail="invalid device token")
     payloads: list[dict[str, Any]] = []
