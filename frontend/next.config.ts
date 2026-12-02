@@ -74,7 +74,7 @@ const nextConfig: NextConfig = {
             },
             {
                 source: "/alert-channels",
-                destination: "/settings",
+                destination: "/settings?section=alert-channels",
                 permanent: false
             },
             {
