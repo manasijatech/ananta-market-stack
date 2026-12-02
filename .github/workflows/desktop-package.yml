@@ -1,0 +1,57 @@
+name: Publish desktop installers to the public package
+on:
+  push:
+    tags: ["desktop-package-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Desktop package tag, for example desktop-package-v0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: public-desktop-package
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        with:
+          version: 1.4.0
+      - name: Verify the staged installer release and publish its desktop tags
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^desktop-package-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          version="${BASH_REMATCH[1]}"
+          source_dir="$RUNNER_TEMP/desktop-candidate"
+          mirror="$RUNNER_TEMP/verified"
+          mkdir "$source_dir"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir "$source_dir" --pattern channel.json --pattern 'Ananta-Desktop-*'
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install -r <(grep -E '^cryptography==' backend/requirements.txt)
+          "$RUNNER_TEMP/python/bin/python" scripts/sync-desktop-release.py --tag "v$version" --source "$source_dir" --destination "$mirror"
+          cd "$mirror/$version"
+          layers=("channel.json:application/vnd.manasija.ananta.desktop.channel.v1+json")
+          for asset in Ananta-Desktop-*; do layers+=("$asset:application/octet-stream"); done
+          repo="ghcr.io/$GITHUB_REPOSITORY"
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          prior=$(oras repo tags "$repo" | sed -n 's/^desktop-\([0-9][0-9.]*\)$/\1/p' | sort -V | tail -1)
+          if [[ -n "$prior" && "$prior" != "$version" ]]; then
+            [[ "$(printf '%s\n' "$version" "$prior" | sort -V | tail -1)" == "$version" ]]
+          fi
+          oras push --artifact-type application/vnd.manasija.ananta.desktop.release.v1 \
+            --annotation "org.opencontainers.image.version=$version" \
+            --annotation "org.opencontainers.image.source=https://github.com/manasijatech/ananta-market-stack" \
+            "$repo:desktop-$version" "${layers[@]}"
+          oras tag "$repo:desktop-$version" desktop-stable

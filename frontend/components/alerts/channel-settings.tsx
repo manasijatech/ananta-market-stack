@@ -1,5 +1,6 @@
 "use client";
 
+import { DesktopDownloads } from "./desktop-downloads";
 import type { ReactNode } from "react";
 import { useEffect, useState, useTransition } from "react";
 import { CircleHelpIcon, MonitorSpeakerIcon, PlugZapIcon, Trash2Icon } from "lucide-react";
@@ -586,6 +587,7 @@ function DesktopAudioCard({
             </CardFrameHeader>
             <Card>
                 <CardPanel>
+            <DesktopDownloads />
             {pairingStatus ? (
                 <div className="mb-4 border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary">
                     {pairingStatus}
