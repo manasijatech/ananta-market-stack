@@ -1,6 +1,6 @@
 # Desktop companion distribution
 
-Open Settings → Alert delivery → Desktop audio → Download desktop app. An active member can download the current release. A paired desktop checks the same release channel on startup and every six hours, using its existing device credential. Updating requires an explicit download and restart. A revoked device loses download access. The first upgrade from desktop 0.0.1 uses the installer.
+Open Settings → Alert delivery → Desktop audio. The Ananta Audio Alerts panel shows the published installers. Choose the download for your computer, then use **Pair desktop app** to connect it. A paired desktop checks the same release channel on startup and every six hours, using its existing device credential. Updating requires an explicit download and restart. A revoked device loses download access. The first upgrade from desktop 0.0.1 uses the installer.
 
 The public [desktop companion downloads](https://github.com/manasijatech/ananta-market-stack/releases/tag/desktop-package-v0.1.0) include Linux x64 and Windows x64.
 

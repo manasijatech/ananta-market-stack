@@ -3,7 +3,7 @@
 import { DesktopDownloads } from "./desktop-downloads";
 import type { ReactNode } from "react";
 import { useEffect, useState, useTransition } from "react";
-import { CircleHelpIcon, MonitorSpeakerIcon, PlugZapIcon, Trash2Icon } from "lucide-react";
+import { CircleHelpIcon, MonitorSpeakerIcon, Trash2Icon } from "lucide-react";
 import {
     getDesktopAudioEdgeVoicesSafe,
     getDesktopAudioDevicesSafe,
@@ -578,16 +578,10 @@ function DesktopAudioCard({
                         the default free hosted path, desktop voice stays available as a local fallback, and OpenRouter
                         remains optional when you want a different paid model.
                 </CardFrameDescription>
-                <CardFrameAction>
-                <Button className="h-9 gap-2 px-4" disabled={isPending} onClick={onConnect} type="button">
-                    <PlugZapIcon className="size-4" />
-                    Connect app
-                </Button>
-                </CardFrameAction>
             </CardFrameHeader>
             <Card>
                 <CardPanel>
-            <DesktopDownloads />
+            <DesktopDownloads onPair={onConnect} pairingPending={isPending} />
             {pairingStatus ? (
                 <div className="mb-4 border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary">
                     {pairingStatus}
