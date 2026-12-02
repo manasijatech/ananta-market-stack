@@ -1,6 +1,6 @@
 "use server";
 
-import { alertAuthPath } from "@/lib/alert-link";
+import { alertAuthPath, alertReturnPath } from "@/lib/alert-link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -51,7 +51,7 @@ export async function signInWithEmailAction(formData: FormData): Promise<void> {
         signInErrorRedirect(message.includes("Invalid") ? "Invalid email or password." : "Could not sign in. Try again.", next);
     }
 
-    const destination = await resolvePostAuthRoute(next).catch(() => "/broker-connections" as const);
+    const destination = await resolvePostAuthRoute(next).catch(() => alertReturnPath(next) ? alertAuthPath("/pending-approval", next) : "/broker-connections");
     redirect(destination);
 }
 

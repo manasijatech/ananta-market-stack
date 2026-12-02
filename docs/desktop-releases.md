@@ -21,3 +21,5 @@ python3 scripts/sync-desktop-release.py --registry ghcr.io/manasijatech/ananta-m
 The mirror refuses to replace a newer active release with an older one. An operator can recover the current release offline using `--source /path/to/downloaded-release`, or omit the source options to read private GitHub Releases using an authorized GitHub CLI. GitHub credentials belong on the operator host. Members download through the authenticated stack and paired desktops use their device credentials.
 
 Check `/api/v1/desktop-audio/releases` while signed in, then download an installer from the settings panel. Retain the previous version directory so in-progress downloads can finish.
+
+Desktop alert links verify the Better Auth session in the shared SQLite auth database. If the backend uses a different database or path, mount the frontend's auth database read-only at the backend and set its `AUTH_DATABASE_PATH` to that file. The single-container and default SQLite Compose deployments already share that database.

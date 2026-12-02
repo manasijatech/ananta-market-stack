@@ -7,7 +7,7 @@ import { PendingApprovalView } from "./pending-approval-view";
 /** Gate for users with a valid session but inactive RBAC status. */
 export default async function PendingApprovalPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
     const next = alertReturnPath((await searchParams).next);
-    await requireSession();
+    await requireSession(next);
 
     const route = await resolvePostAuthRoute(next).catch(() => null);
     if (route && route.split("?")[0] !== "/pending-approval") redirect(route);

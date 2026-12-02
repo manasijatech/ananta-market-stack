@@ -8,8 +8,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.deps import get_current_principal, get_current_user
-from app.services.rbac import Principal, require_workspace_permission
+from app.deps import get_current_user
+from app.services.alert_link_session import alert_link_member
+from app.services.rbac import ensure_principal, require_workspace_permission
 from app.schemas.alert import (
     AlertNotificationOut,
     AlertNotificationTestIn,
@@ -157,10 +158,14 @@ async def stream_alert_notifications(
 def get_notification(
     notification_id: str,
     db: Session = Depends(get_db),
-    principal: Principal = Depends(get_current_principal),
+    active_session: str = Header("", alias="X-Market-Stack-Session"),
 ) -> AlertNotificationOut:
-    require_workspace_permission(principal, "alerts.view")
-    row = alert_svc.get_alert_notification(db, principal.user.id, notification_id)
+    user_id = alert_link_member(db, active_session)
+    user = db.get(User, user_id) if user_id else None
+    if user is None:
+        raise HTTPException(status_code=401, detail="Active session required.")
+    require_workspace_permission(ensure_principal(db, user), "alerts.view")
+    row = alert_svc.get_alert_notification(db, user.id, notification_id)
     if row is None:
         raise HTTPException(status_code=404, detail="alert notification not found")
     return row

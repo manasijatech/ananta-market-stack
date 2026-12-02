@@ -1,5 +1,6 @@
 "use client";
 
+import { alertAuthPath, alertReturnPath } from "@/lib/alert-link";
 import { authMutationKeys } from "@better-auth-ui/core";
 import { useAuth, useFetchOptions, useSignInEmail } from "@better-auth-ui/react";
 import { IconEye, IconEyeOff } from "@tabler/icons-react";
@@ -66,7 +67,7 @@ export function SignInForm({ next, socialLayout, socialPosition = "bottom" }: Si
         onSuccess: () => {
             setIsRedirecting(true);
             void (async () => {
-                const destination = await resolvePostAuthRoute(next).catch(() => "/broker-connections");
+                const destination = await resolvePostAuthRoute(next).catch(() => alertReturnPath(next) ? alertAuthPath("/pending-approval", next) : "/broker-connections");
                 window.location.assign(destination);
             })();
         }

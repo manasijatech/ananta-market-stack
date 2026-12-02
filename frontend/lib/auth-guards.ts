@@ -1,6 +1,6 @@
 import "server-only";
 
-import { alertAuthPath } from "@/lib/alert-link";
+import { alertAuthPath, alertReturnPath } from "@/lib/alert-link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -22,11 +22,11 @@ export async function getServerSession() {
  *
  * @returns The authenticated session (narrowed for TypeScript).
  */
-export async function requireSession() {
+export async function requireSession(next?: string | null) {
     const session = await getServerSession();
 
     if (!session?.user) {
-        redirect(alertAuthPath("/auth/sign-in", (await headers()).get("x-ananta-alert-return")));
+        redirect(alertAuthPath("/auth/sign-in", alertReturnPath(next) ?? (await headers()).get("x-ananta-alert-return")));
     }
 
     return session;
@@ -43,7 +43,7 @@ export async function redirectIfAuthenticated(next?: string | null): Promise<voi
         return;
     }
 
-    const route = await resolvePostAuthRoute(next).catch(() => "/pending-approval" as const);
+    const route = await resolvePostAuthRoute(next).catch(() => alertAuthPath("/pending-approval", next));
     redirect(route);
 }
 
