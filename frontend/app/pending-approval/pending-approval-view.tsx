@@ -7,6 +7,7 @@ import { useSession } from "@/components/session-provider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { usePostAuthRoute } from "@/hooks/use-post-auth-route";
+import { alertAuthPath } from "@/lib/alert-link";
 
 /**
  * Client island for the pending-approval page.
@@ -31,7 +32,7 @@ export function PendingApprovalView({ next }: { next: string | null }) {
 
     async function onSignOut() {
         await signOut();
-        router.replace("/auth/sign-in");
+        router.replace(alertAuthPath("/auth/sign-in", next));
     }
 
     const errorMessage =
