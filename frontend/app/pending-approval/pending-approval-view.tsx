@@ -15,18 +15,16 @@ import { usePostAuthRoute } from "@/hooks/use-post-auth-route";
  * into the workspace within seconds — no manual refreshing required. The
  * "Check again" button stays as an instant manual override.
  */
-export function PendingApprovalView() {
+export function PendingApprovalView({ next }: { next: string | null }) {
     const router = useRouter();
     const { signOut } = useSession();
-    const { data, error, isFetching, refetch } = usePostAuthRoute(true, (query) =>
-        // 5s → 7.5s → 10s … capped at 30s, so we stop hammering the API if the
-        // wait turns out to be long, while still feeling responsive up front.
-        Math.min(30_000, 5_000 + query.state.dataUpdateCount * 2_500)
+    const { data, error, isFetching, refetch } = usePostAuthRoute(
+        true, (query) => Math.min(30_000, 5_000 + query.state.dataUpdateCount * 2_500), next
     );
 
     // Auto-route the moment approval lands, without a click.
     useEffect(() => {
-        if (data && data !== "/pending-approval") {
+        if (data && data.split("?")[0] !== "/pending-approval") {
             router.replace(data);
         }
     }, [data, router]);
@@ -77,7 +75,7 @@ export function PendingApprovalView() {
                         disabled={isFetching}
                         onClick={() => {
                             void refetch().then((result) => {
-                                if (result.data && result.data !== "/pending-approval") {
+                                if (result.data && result.data.split("?")[0] !== "/pending-approval") {
                                     router.replace(result.data);
                                 }
                             });

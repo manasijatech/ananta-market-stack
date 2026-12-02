@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { IconArrowRight, IconBolt, IconChecklist } from "@tabler/icons-react";
+import { alertLinkId } from "@/lib/alert-link";
+import { LinkedAlert } from "@/components/alerts/linked-alert";
 import { AlertHistoryList } from "@/components/alerts/alert-history-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -568,7 +570,11 @@ function OverviewFallback() {
     );
 }
 
-export default function AlertsOverviewPage() {
+export default async function AlertsOverviewPage({ searchParams }: { searchParams: Promise<{ alertId?: string | string[] }> }) {
+    const { alertId } = await searchParams;
+    if (alertId !== undefined) {
+        return <Suspense fallback={<FeedSkeleton rows={1} />}><LinkedAlert id={alertLinkId(alertId)} /></Suspense>;
+    }
     return (
         <Suspense fallback={<OverviewFallback />}>
             <AlertsOverviewContent />

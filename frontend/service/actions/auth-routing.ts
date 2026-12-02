@@ -1,8 +1,10 @@
 "use server";
 
+import { alertAuthPath, alertReturnPath } from "@/lib/alert-link";
+import { hasRbacPermission } from "@/lib/rbac";
 import { getRbacMe, getSignupStatus } from "@/service/actions/rbac";
 import { getBrokerAccounts, getSystemConfig } from "@/service/actions/broker";
-import { firstIncompleteRequiredStep, getWorkspaceSetupReadiness, onboardingStepPath, type OnboardingStepSlug } from "@/lib/setup-readiness";
+import { firstIncompleteRequiredStep, getWorkspaceSetupReadiness, onboardingStepPath } from "@/lib/setup-readiness";
 
 const MAX_ATTEMPTS = 5;
 const BASE_DELAY_MS = 400;
@@ -31,21 +33,23 @@ export async function getUnauthenticatedAuthRoute(): Promise<"/auth/onboarding" 
  *
  * @throws When RBAC cannot be verified after all retry attempts.
  */
-export async function resolvePostAuthRoute(): Promise<"/broker-connections" | "/pending-approval" | `/onboarding/${OnboardingStepSlug}`> {
+export async function resolvePostAuthRoute(next?: string | null): Promise<string> {
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
         try {
             const rbac = await getRbacMe();
             if (rbac.status !== "active") {
-                return "/pending-approval";
+                return alertAuthPath("/pending-approval", next);
             }
+            const destination = hasRbacPermission(rbac, "alerts.view")
+                ? alertReturnPath(next) ?? "/broker-connections" : "/broker-connections";
             if (!rbac.is_admin) {
-                return "/broker-connections";
+                return destination;
             }
             const [accounts, systemConfig] = await Promise.all([getBrokerAccounts(), getSystemConfig()]);
             const readiness = getWorkspaceSetupReadiness(accounts, systemConfig);
-            return readiness.requiredReady ? "/broker-connections" : onboardingStepPath(firstIncompleteRequiredStep(readiness));
+            return readiness.requiredReady ? destination : onboardingStepPath(firstIncompleteRequiredStep(readiness));
         } catch (error) {
             lastError = error instanceof Error ? error : new Error("Could not verify workspace access.");
             if (attempt < MAX_ATTEMPTS - 1) {

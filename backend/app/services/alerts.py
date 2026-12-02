@@ -2352,6 +2352,14 @@ def create_alert_notification(
     return notification
 
 
+def get_alert_notification(db: Session, user_id: str, notification_id: str) -> AlertNotificationOut | None:
+    row = db.scalar(select(UserAlertNotification).where(
+        UserAlertNotification.user_id == user_id,
+        UserAlertNotification.id == notification_id,
+    ))
+    return _notification_to_out(row) if row is not None else None
+
+
 def list_alert_notifications(
     db: Session,
     user_id: str,
@@ -2394,7 +2402,7 @@ def mark_alert_notification_read(db: Session, user_id: str, notification_id: str
     db.add(row)
     db.commit()
     db.refresh(row)
-    return list_alert_notifications(db, user_id, limit=1, since=row.created_at)[0]
+    return _notification_to_out(row)
 
 
 def read_all_alert_notifications(db: Session, user_id: str) -> int:

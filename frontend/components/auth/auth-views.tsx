@@ -6,8 +6,8 @@ import { ForgotPassword } from "@/components/auth/forgot-password";
 import { OnboardingSetupForm } from "@/components/auth/onboarding-setup-form";
 import { ResetPassword } from "@/components/auth/reset-password";
 
-export function AuthSignInView() {
-    return <SignInForm />;
+export function AuthSignInView({ next }: { next?: string | null }) {
+    return <SignInForm next={next} />;
 }
 
 export function AuthSignUpView() {

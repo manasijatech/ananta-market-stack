@@ -1,5 +1,6 @@
 import "server-only";
 
+import { alertAuthPath } from "@/lib/alert-link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -25,7 +26,7 @@ export async function requireSession() {
     const session = await getServerSession();
 
     if (!session?.user) {
-        redirect("/auth/sign-in");
+        redirect(alertAuthPath("/auth/sign-in", (await headers()).get("x-ananta-alert-return")));
     }
 
     return session;
@@ -35,14 +36,14 @@ export async function requireSession() {
  * Redirects authenticated users to their RBAC-aware destination (`/broker-connections` or `/pending-approval`).
  * No-op when there is no session.
  */
-export async function redirectIfAuthenticated(): Promise<void> {
+export async function redirectIfAuthenticated(next?: string | null): Promise<void> {
     const session = await getServerSession();
 
     if (!session?.user) {
         return;
     }
 
-    const route = await resolvePostAuthRoute().catch(() => "/pending-approval" as const);
+    const route = await resolvePostAuthRoute(next).catch(() => "/pending-approval" as const);
     redirect(route);
 }
 
@@ -59,7 +60,7 @@ export async function requireActiveWorkspace(): Promise<RbacPrincipal> {
         const principal = await getRbacMe();
 
         if (principal.status !== "active") {
-            redirect("/pending-approval");
+            redirect(alertAuthPath("/pending-approval", (await headers()).get("x-ananta-alert-return")));
         }
 
         return principal;
@@ -67,6 +68,6 @@ export async function requireActiveWorkspace(): Promise<RbacPrincipal> {
         // Keep the Better Auth session. Sending a signed-in user to /auth/sign-in
         // races the edge proxy (cookie present → bounce back to /broker-connections)
         // and produces ERR_TOO_MANY_REDIRECTS when RBAC is temporarily unavailable.
-        redirect("/pending-approval");
+        redirect(alertAuthPath("/pending-approval", (await headers()).get("x-ananta-alert-return")));
     }
 }
