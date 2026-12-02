@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -236,6 +236,19 @@ def current_pending(
         speech = svc._speech_config(svc._channel_config(channel)) if channel else None  # type: ignore[attr-defined]
         payloads.append(svc.asset_event(asset, notification, speech))
     return payloads
+
+
+@router.get("/devices/current/history")
+def current_history(
+    response: Response,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    device = svc.authenticate_device(db, _bearer_token(authorization))
+    if device is None:
+        raise HTTPException(status_code=401, detail="invalid device token")
+    response.headers["Cache-Control"] = "private, no-store"
+    return svc.recent_delivered_history(db, device.user_id)
 
 
 @router.post("/devices/current/events")

@@ -657,6 +657,31 @@ def queue_audio_for_delivery(
         return False, str(exc)
 
 
+def recent_delivered_history(db: Session, user_id: str) -> list[dict[str, Any]]:
+    """Restore recent desktop notification text without enqueueing playback or exposing other device assets."""
+    note = UserAlertNotification
+    delivery = UserAlertChannelDelivery
+    delivered = select(delivery.id).where(
+        delivery.notification_id == note.id,
+        delivery.channel_type == "desktop_audio",
+        delivery.status == "delivered",
+    ).exists()
+    rows = db.scalars(select(note).where(
+        note.user_id == user_id, note.created_at >= _now() - timedelta(days=7), delivered,
+    ).order_by(note.created_at.desc(), note.id.desc()).limit(75)).all()
+    return [
+        {
+            "notification_id": row.id,
+            "title": row.title[:256],
+            "message": row.message[:4000],
+            "symbol": row.symbol,
+            "created_at": (row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC)).isoformat(),
+            "is_read": row.is_read,
+        }
+        for row in rows
+    ]
+
+
 def pending_assets_for_device(db: Session, device_id: str, limit: int = 25) -> list[AlertAudioAsset]:
     return list(
         db.scalars(

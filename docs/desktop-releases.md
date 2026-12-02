@@ -19,3 +19,9 @@ The mirror refuses to replace a newer active release with an older one. An opera
 Check `/api/v1/desktop-audio/releases` while signed in, then download an installer from the settings panel. Retain the previous version directory so in-progress downloads can finish.
 
 Desktop alert links verify the Better Auth session in the shared SQLite auth database. If the backend uses a different database or path, mount the frontend's auth database directory read-only at the backend, including any SQLite WAL and shared memory sidecar files and set its `AUTH_DATABASE_PATH` to that file. The single-container and default SQLite Compose deployments already share that database.
+
+Desktop history keeps recent text on the device. On pairing and app startup the
+desktop can also restore up to 75 notifications delivered to its own account
+through Desktop audio over the last seven days. A restored entry can be read
+aloud using the installed system voice. Unheard status and manual read actions
+are stored on the desktop.

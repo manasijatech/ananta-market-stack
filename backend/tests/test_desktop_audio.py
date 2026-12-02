@@ -304,3 +304,34 @@ def test_identically_named_installations_keep_independent_versions_tokens_and_al
         assert desktop_audio.authenticate_device(db, repaired["device_token"]).id == second["device_id"]
         assert desktop_audio.authenticate_device(db, first["device_token"]).id == first["device_id"]
         assert desktop_audio.authenticate_device(db, legacy["device_token"]).id == legacy["device_id"]
+
+
+def test_history_restores_only_recent_delivered_desktop_text_for_the_owner(monkeypatch):
+    db = _db()
+    try:
+        db.add_all([User(id="owner"), User(id="other")])
+        now = desktop_audio._now()
+        for id, user, age, channel, status in (
+            ("recent", "owner", 0, "desktop_audio", "delivered"),
+            ("other", "other", 0, "desktop_audio", "delivered"),
+            ("old", "owner", 8, "desktop_audio", "delivered"),
+            ("in-app", "owner", 0, "in_app", "delivered"),
+            ("failed", "owner", 0, "desktop_audio", "failed"),
+            ("invisible", "owner", 0, "desktop_audio", "delivered"),
+        ):
+            db.add(UserAlertNotification(id=id, user_id=user, title=id, message="Example", created_at=now-timedelta(days=age)))
+            db.add(UserAlertChannelDelivery(id=id, notification_id=id, channel_type=channel, status=status))
+        db.commit()
+        if hasattr(alerts, "read_notification_events"):
+            def visible(session, user_id, ids):
+                assert user_id == "owner"
+                assert ids == {"recent", "invisible"}
+                return {"recent": session.get(UserAlertNotification, "recent")}
+            monkeypatch.setattr(alerts, "read_notification_events", visible)
+        rows = desktop_audio.recent_delivered_history(db, "owner")
+        expected = {"recent"} if hasattr(alerts, "read_notification_events") else {"recent", "invisible"}
+        assert {row["notification_id"] for row in rows} == expected
+        assert all(row["created_at"].endswith("+00:00") and row["message"] == "Example" for row in rows)
+        assert all("asset_id" not in row for row in rows)
+    finally:
+        db.close()
