@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDownToLine, ChevronDown, Link2, LoaderCircle, Monitor, RefreshCw } from "lucide-react";
+import type { DesktopAudioDevice } from "@/service/types/alerts";
 import { useEffect, useId, useState } from "react";
 
 type Installer = { platform: string; arch: string; size: number; href: string };
@@ -28,6 +29,34 @@ export function suggestedInstaller(files: Installer[], browser: Device) {
     if (candidates.length === 1) return candidates[0];
 }
 
+function versionParts(value: unknown) {
+    return typeof value === "string" && /^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/.test(value) ? value.split(".").map(Number) : null;
+}
+
+function before(a: number[], b: number[]) {
+    const firstDifference = a.findIndex((part, index) => part !== b[index]);
+    return firstDifference >= 0 && a[firstDifference] < b[firstDifference];
+}
+
+export function installedDesktopVersion(device: Pick<DesktopAudioDevice, "metadata">) {
+    const version = device.metadata.version;
+    return typeof version === "string" && versionParts(version) ? version : null;
+}
+
+export function availableDeviceUpdate(device: Pick<DesktopAudioDevice, "status" | "metadata">, release: Release) {
+    const installed = versionParts(installedDesktopVersion(device));
+    const available = versionParts(release.version);
+    if (device.status !== "active" || !installed || !available || !before(installed, available)) return;
+    const { platform, arch } = device.metadata;
+    const files = release.files.filter(file => file.platform === platform);
+    const installer = files.find(file => file.arch === "universal" || file.arch === arch);
+    if (installer) return installer;
+    // Clients before architecture reporting shipped only as x64 on Windows and Linux.
+    if (arch == null && before(installed, [0, 1, 2]) && (platform === "win32" || platform === "linux")) {
+        return files.find(file => file.arch === "x64");
+    }
+}
+
 function fileDetails(file: Installer) {
     const size = (file.size / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 });
     return `${formats[file.platform] || "Installer"} · ${file.arch} · ${size} MiB`;
@@ -46,7 +75,11 @@ function InstallerList({ files }: { files: Installer[] }) {
     </ul>;
 }
 
-export function DesktopDownloads({ onPair, pairingPending }: { onPair: () => void; pairingPending: boolean }) {
+export function DesktopDownloads({ onPair, pairingPending, devices = [] }: {
+    onPair: () => void;
+    pairingPending: boolean;
+    devices?: DesktopAudioDevice[];
+}) {
     const [showOthers, setShowOthers] = useState(false);
     const listId = useId();
     const [attempt, setAttempt] = useState(0);
@@ -78,6 +111,13 @@ export function DesktopDownloads({ onPair, pairingPending }: { onPair: () => voi
     const preferred = release && suggestedInstaller(release.files, navigator);
     const others = release?.files.filter(file => file !== preferred) ?? [];
 
+    const updates = release ? devices.flatMap(device => {
+        const installer = availableDeviceUpdate(device, release);
+        const installed = versionParts(installedDesktopVersion(device));
+        if (!installer || !installed) return [];
+        return [{ device, installer, nativeLink: preferred === installer && !before(installed, [0, 1, 2]) }];
+    }) : [];
+
     return <section aria-label="Desktop app" className="@container/downloads mb-5 overflow-hidden rounded-xl border border-border bg-card">
         <div className="grid items-center gap-5 bg-linear-to-br from-primary/10 via-card to-card p-4 @min-[36rem]/downloads:grid-cols-[minmax(0,1fr)_minmax(12rem,38%)] @min-[36rem]/downloads:px-5">
             <div className="min-w-0">
@@ -99,6 +139,24 @@ export function DesktopDownloads({ onPair, pairingPending }: { onPair: () => voi
                 <figcaption className="mt-2 text-center text-xs text-muted-foreground">Notification preview</figcaption>
             </figure>
         </div>
+        {release && updates.length > 0 && <div className="border-t border-border/70 px-4 py-3 @min-[36rem]/downloads:px-5">
+            <h4 className="text-sm font-semibold">Update available · v{release.version}</h4>
+            <ul className="mt-1 divide-y divide-border/70">
+                {updates.map(({ device, installer }) => <li key={device.id} className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
+                    <span className="min-w-0 break-all py-1">{device.label} <span className="text-muted-foreground">· v{installedDesktopVersion(device)}</span></span>
+                    <span className="flex flex-wrap items-center">
+                        <a download href={installer.href} className={`${linkStyle} px-2 text-primary hover:underline`}>
+                            <ArrowDownToLine aria-hidden className="size-4" />Download update<span className="sr-only"> for {device.label}</span>
+                        </a>
+                    </span>
+                </li>)}
+            </ul>
+            {updates.some(update => update.nativeLink) && (
+                <a href="ananta-audio://updates" className={`${linkStyle} px-0 text-primary hover:underline`}>
+                    Open this computer’s app to check
+                </a>
+            )}
+        </div>}
         <div className="border-t border-border/70 px-4 @min-[36rem]/downloads:px-5">
             {state.kind !== "ready" && <div className="flex min-h-12 flex-wrap items-center gap-x-3 py-1 text-sm">
                 <span role="status" className="inline-flex items-center gap-2 text-muted-foreground">

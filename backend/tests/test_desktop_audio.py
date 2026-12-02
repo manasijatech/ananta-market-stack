@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.services import alerts, desktop_audio
-from db.models import DesktopAudioDevice, DesktopAudioPairing, User, UserAlertChannelDelivery, UserAlertNotification
+from db.models import AlertAudioAsset, DesktopAudioDevice, DesktopAudioPairing, User, UserAlertChannelDelivery, UserAlertNotification
 from db.session import Base
 
 
@@ -248,3 +248,59 @@ def test_delivery_opens_original_notification_after_audio_expires(monkeypatch, t
         assert event["notification_id"] not in {event["asset_id"], delivery.id}
         assert desktop_audio.cleanup_expired_audio_assets(db)["deleted_rows"] == 1
         assert alerts.get_alert_notification(db, user.id, event["notification_id"]).message == notice.message
+
+
+def test_identically_named_installations_keep_independent_versions_tokens_and_alerts():
+    with _db() as db:
+        db.add(User(id="shared-user", display_name="User"))
+        db.commit()
+
+        def pair(metadata):
+            challenge = desktop_audio.start_pairing(db, "shared-user")
+            return desktop_audio.complete_pairing(
+                db, pairing_id=challenge["pairing_id"], secret=challenge["secret"], label="Office PC", metadata=metadata
+            )
+
+        legacy = pair({"platform": "linux", "version": "0.1.0"})
+        first = pair({"platform": "linux", "install_id": "install-a", "version": "0.1.1"})
+        second = pair({"platform": "linux", "install_id": "install-b", "version": "0.1.1"})
+        devices = desktop_audio._target_devices(db, "shared-user", {})
+        assert {device.id for device in devices} == {legacy["device_id"], first["device_id"], second["device_id"]}
+        selected = desktop_audio._target_devices(db, "shared-user", {"enabled_device_ids": [first["device_id"]]})
+        assert [device.id for device in selected] == [first["device_id"]]
+
+        notice = UserAlertNotification(id=str(uuid4()), user_id="shared-user", title="Fixture", message="Ready")
+        db.add(notice)
+        for device in devices:
+            db.add(AlertAudioAsset(
+                id=device.id,
+                user_id=notice.user_id,
+                notification_id=notice.id,
+                device_id=device.id,
+                status="ready",
+                expires_at=desktop_audio._now() + timedelta(hours=1),
+            ))
+        db.commit()
+
+        device_one = desktop_audio.authenticate_device(db, first["device_token"], app_version="0.1.2", app_arch="arm64")
+        assert json.loads(device_one.metadata_json) == {
+            "platform": "linux", "install_id": "install-a", "version": "0.1.2", "arch": "arm64",
+        }
+        desktop_audio.authenticate_device(db, first["device_token"], app_version="invalid", app_arch="invalid")
+        assert json.loads(device_one.metadata_json)["version"] == "0.1.2"
+        assert json.loads(device_one.metadata_json)["arch"] == "arm64"
+        device_two = desktop_audio.authenticate_device(db, second["device_token"])
+        assert json.loads(device_two.metadata_json)["version"] == "0.1.1"
+        assert desktop_audio.asset_for_device(db, device_one, device_two.id) is None
+        desktop_audio.mark_asset_acknowledged(db, device_one, device_two.id)
+        assert [asset.id for asset in desktop_audio.pending_assets_for_device(db, device_two.id)] == [device_two.id]
+        desktop_audio.mark_asset_acknowledged(db, device_one, device_one.id)
+        assert not desktop_audio.pending_assets_for_device(db, device_one.id)
+        assert [asset.id for asset in desktop_audio.pending_assets_for_device(db, device_two.id)] == [device_two.id]
+
+        repaired = pair({"platform": "linux", "install_id": "install-b", "version": "0.1.2", "arch": "x64"})
+        assert repaired["device_id"] == second["device_id"]
+        assert desktop_audio.authenticate_device(db, second["device_token"]) is None
+        assert desktop_audio.authenticate_device(db, repaired["device_token"]).id == second["device_id"]
+        assert desktop_audio.authenticate_device(db, first["device_token"]).id == first["device_id"]
+        assert desktop_audio.authenticate_device(db, legacy["device_token"]).id == legacy["device_id"]
