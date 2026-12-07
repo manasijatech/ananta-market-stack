@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
+import { isInternalIdentityHeader, signBackendIdentity } from "@/lib/backend-identity";
 import { getAuthenticatedBackendHeaders } from "@/lib/fastapi";
-import { getInternalApiBaseUrl } from "@/lib/runtime-config";
+import { getInternalApiBaseUrl, getPublicAppUrl } from "@/lib/runtime-config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +11,6 @@ type RouteContext = {
 };
 
 const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
-const DESKTOP_SESSION_HEADERS = new Set(["x-user-id", "x-user-email", "x-user-name", "x-market-stack-session"]);
 const HOP_BY_HOP_HEADERS = new Set([
     "connection",
     "content-length",
@@ -36,9 +36,20 @@ async function proxyApiRequest(request: NextRequest, context: RouteContext): Pro
     const isDesktop = path[0] === "desktop-audio";
     const isDesktopRelease = isDesktop && path[1] === "releases";
     const headers = await getAuthenticatedBackendHeaders();
+    if (headers.has("x-user-id") && !BODYLESS_METHODS.has(request.method)) {
+        const origin = request.headers.get("origin");
+        const trustedOrigins = [
+            getPublicAppUrl(), process.env.BETTER_AUTH_URL,
+            ...(process.env.BETTER_AUTH_TRUSTED_ORIGINS ?? "").split(",")
+        ].map((value) => value?.trim().replace(/\/+$/, ""));
+        if ((origin && !trustedOrigins.includes(origin)) || request.headers.get("sec-fetch-site") === "cross-site") {
+            return Response.json({ detail: "Origin not allowed." }, { status: 403 });
+        }
+    }
     request.headers.forEach((value, key) => {
         const name = key.toLowerCase();
-        if (isDesktop && DESKTOP_SESSION_HEADERS.has(name)) return;
+        if (isInternalIdentityHeader(name) || name.startsWith("x-forwarded-") ||
+            name === "host" || name === "cookie" || (!isDesktop && name === "authorization")) return;
         if (isDesktopRelease && !["accept", "range", "if-none-match"].includes(name)) return;
         if (shouldForwardHeader(key)) {
             headers.set(key, value);
@@ -48,11 +59,13 @@ async function proxyApiRequest(request: NextRequest, context: RouteContext): Pro
         headers.delete("content-type");
     }
 
+    signBackendIdentity(headers, request.method, targetUrl);
     const upstream = await fetch(targetUrl, {
         method: request.method,
         headers,
         body: BODYLESS_METHODS.has(request.method) ? undefined : await request.arrayBuffer(),
         cache: "no-store",
+        redirect: "manual",
         signal: request.signal
     });
 

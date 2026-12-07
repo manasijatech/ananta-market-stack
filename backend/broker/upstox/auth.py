@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+from datetime import datetime
 from urllib.parse import urlencode
+
+import httpx
+
+from common.datetime_compat import UTC
 
 from broker.core.http import get_httpx_client
 
@@ -71,3 +76,31 @@ def request_access_token(
         "notifier_url": data.get("notifier_url", "") or "",
         "token_request_expires_at": data.get("token_request_expiry", "") or "",
     }, None
+
+
+def provider_timestamp(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        if len(value) == 13 and value.isascii() and value.isdigit():
+            return datetime.fromtimestamp(int(value) / 1000, UTC)
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed.astimezone(UTC) if parsed.tzinfo else None
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def profile_identity(token: str) -> str | None:
+    try:
+        response = get_httpx_client().get(
+            "https://api.upstox.com/v2/user/profile",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            timeout=5.0,
+            follow_redirects=False,
+        )
+        if response.status_code != 200:
+            return None
+        identity = response.json().get("data", {}).get("user_id")
+        return identity if isinstance(identity, str) and identity else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None

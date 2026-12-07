@@ -69,7 +69,12 @@ NEXT_PUBLIC_API_BASE_URL=https://your-backend-domain.example/api/v1
 APP_PUBLIC_BASE_URL=https://your-backend-domain.example
 ```
 
-Most HTTP API calls are made by the Next.js server. Docker Compose automatically uses `http://backend:8000/api/v1` for server-side calls. Browser websocket and testing traffic must enter through the public frontend origin at `/api/v1`; configure the public reverse proxy to forward `/api/v1` (including WebSocket upgrades) to FastAPI. The backend does not need to be exposed as a separate public service.
+The Compose gateway listens on `127.0.0.1:3000` by default. The backend and
+frontend are private on the Compose network. Configure your TLS reverse proxy
+to forward HTTP and WebSocket upgrades to the Compose gateway. The gateway
+sends only the supported WebSocket paths to FastAPI and routes HTTP through
+Next.js, which authenticates the browser and signs its API requests. For an
+approved non-loopback listener set `FRONTEND_BIND_ADDRESS` explicitly.
 
 For Railway or the published single-image deployment, use the same public app domain for frontend, auth, and broker callbacks, and keep browser API traffic on `/api/v1`. See [Railway](docker-image.md#railway) and [Broker Callback URLs](environment.md#broker-callback-urls).
 
@@ -115,14 +120,33 @@ Treat that output like production credentials.
 
 ## Backups
 
-Back up the backend data and config volumes together:
+Use the SQLite online backup API to create a consistent copy of the database,
+including committed WAL contents. Use an approved GnuPG public encryption key.
+Run from an authorized backup environment with read access to the SQLite and
+config volumes. The destination must be private.
 
 ```bash
-docker run --rm -v ananta-market-stack_backend_data:/data -v "$(pwd)":/backup alpine tar czf /backup/ananta-market-stack-backend-data.tgz -C /data .
-docker run --rm -v ananta-market-stack_ananta_market_stack_config:/config -v "$(pwd)":/backup alpine tar czf /backup/ananta-market-stack-config.tgz -C /config .
+python3 scripts/backup-market-stack.py \
+  --database /private/source/app.db \
+  --config /private/source/ananta-market-stack.env \
+  --recipient-fingerprint "$ANANTA_BACKUP_RECIPIENT_FINGERPRINT" \
+  --output /private/backup/market-stack-2026-12-07.gpg
 ```
 
-On Windows Command Prompt, replace `"$(pwd)"` with `"%cd%"`.
+The command includes the generated configuration so the restored installation
+can decrypt broker credentials and use its original auth and API identity keys.
+For Compose, include the identity volume's key with `--identity-key /private/source/backend-secret`. The command never overwrites an existing backup. Keep the private key under separate
+custody. Protect any deployment env overrides, external auth database, Redis
+state, audio volumes, and release mirrors under the operator's recovery plan.
+
+Restore into a new mode-0700 directory using the approved decrypt key, list the
+archive contents, and confirm they are `app.db` and `ananta-market-stack.env`
+before extracting. A Compose backup can also contain `backend-secret`. Run `PRAGMA quick_check` against the restored database and
+start an isolated deployment with replaced broker and notification endpoints.
+Verify login, broker credential decryption using a fixture, and workflow state
+before any promotion. Record time to service, the recovered data point, and
+whether affected jobs can be safely retried. Keep a copy isolated from the
+application writer and test recovery regularly.
 
 ## External Redis
 

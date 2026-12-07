@@ -22,7 +22,8 @@ import { parseActionError } from "@/components/brokers/action-error";
 import { brokerNames } from "@/components/brokers/ui";
 import { useSession } from "@/components/session-provider";
 import { Button } from "@/components/ui/button";
-import { getPublicApiBaseUrl } from "@/lib/runtime-config";
+import { connectMemberStream } from "@/lib/stream-websocket";
+import { getPublicApiWebSocketUrl } from "@/lib/runtime-config";
 import { cn } from "@/lib/utils";
 import type { MarketIntelligenceFeeds } from "@/components/market-intelligence/market-intelligence-data";
 import { getMarketChartData } from "@/service/actions/broker";
@@ -638,37 +639,47 @@ export function MarketIntelligenceSymbolChart({
         const intradayRange = activeRange.id === "1D" || activeRange.id === "5D";
         if (!intradayRange) return;
 
-        const url = new URL(getPublicApiBaseUrl(), window.location.origin);
-        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-        url.pathname = `${url.pathname.replace(/\/+$/, "")}/broker-accounts/${account.account_id}/data/stream/ws`;
-        url.searchParams.set("user_id", user.id);
-        const socket = new WebSocket(url.toString());
-        socket.onopen = () => {
-            socket.send(JSON.stringify({ type: "subscribe", instruments: [instrument] }));
+        const path = `broker-accounts/${encodeURIComponent(account.account_id)}/data/stream`;
+        const controller = new AbortController();
+        let liveSocket: WebSocket | null = null;
+        void connectMemberStream(getPublicApiWebSocketUrl(`${path}/ws`), `${path}/ticket`, controller.signal)
+            .then((socket) => {
+                if (controller.signal.aborted) {
+                    socket.close();
+                    return;
+                }
+                liveSocket = socket;
+                socket.onopen = () => {
+                    socket.send(JSON.stringify({ type: "subscribe", instruments: [instrument] }));
+                };
+                socket.onmessage = (event) => {
+                    let payload: unknown;
+                    try {
+                        payload = JSON.parse(String(event.data));
+                    } catch {
+                        return;
+                    }
+                    if (!payload || typeof payload !== "object") return;
+                    const message = payload as { type?: string; rows?: unknown[] };
+                    if (message.type !== "quotes" || !Array.isArray(message.rows) || !message.rows.length) return;
+                    const row = message.rows[0];
+                    if (!row || typeof row !== "object") return;
+                    setLiveSnapshot((current) =>
+                        current
+                            ? mergeLiveQuote(
+                                  current,
+                                  row as Record<string, unknown>,
+                                  activeRange.request.intraday_interval ?? "1minute"
+                              )
+                            : current
+                    );
+                };
+            })
+            .catch(() => { /* The chart keeps its historical snapshot. */ });
+        return () => {
+            controller.abort();
+            liveSocket?.close();
         };
-        socket.onmessage = (event) => {
-            let payload: unknown;
-            try {
-                payload = JSON.parse(String(event.data));
-            } catch {
-                return;
-            }
-            if (!payload || typeof payload !== "object") return;
-            const message = payload as { type?: string; rows?: unknown[] };
-            if (message.type !== "quotes" || !Array.isArray(message.rows) || !message.rows.length) return;
-            const row = message.rows[0];
-            if (!row || typeof row !== "object") return;
-            setLiveSnapshot((current) =>
-                current
-                    ? mergeLiveQuote(
-                          current,
-                          row as Record<string, unknown>,
-                          activeRange.request.intraday_interval ?? "1minute"
-                      )
-                    : current
-            );
-        };
-        return () => socket.close();
     }, [account?.account_id, activeRange.id, activeRange.request.intraday_interval, instrument, snapshot?.candles.length, user?.id]);
 
     useEffect(() => {

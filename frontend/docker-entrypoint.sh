@@ -20,6 +20,10 @@ load_generated_env() {
 }
 
 load_generated_env
+if [ -r /identity/backend-secret ]; then
+  ANANTA_BACKEND_IDENTITY_SECRET="$(cat /identity/backend-secret)"
+  export ANANTA_BACKEND_IDENTITY_SECRET
+fi
 
 mkdir -p "$(dirname "${AUTH_DATABASE_PATH:-/data/app.db}")"
 

@@ -1,43 +1,37 @@
 from __future__ import annotations
 
-from fastapi import Depends, Header, HTTPException, status
+import os
+
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.services.rbac import Principal, ensure_principal
+from app.services.rbac import Principal, ensure_principal, require_active_member
+from common.backend_identity import verified_member_request
+from db.auth_read import auth_mfa_state, auth_user_by_id
 from db.models import User
 from db.session import get_db
 
 
-def _header_user_id(x_user_id: str | None = Header(None, alias="X-User-Id")) -> str:
-    user_id = (x_user_id or "").strip()
-    if user_id:
-        return user_id
-    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+def verified_member_id(request: Request) -> str:
+    if not verified_member_request(request):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+    actor = request.headers["x-user-id"]
+    request.state.verified_member_id = actor
+    return actor
 
 
-def get_current_user(
+def _resolve_user(
     db: Session = Depends(get_db),
-    user_id: str = Depends(_header_user_id),
-    x_user_email: str | None = Header(None, alias="X-User-Email"),
-    x_user_name: str | None = Header(None, alias="X-User-Name"),
+    user_id: str = Depends(verified_member_id),
 ) -> User:
-    display_name = (x_user_name or "").strip() or (x_user_email or "").strip() or None
-    email = (x_user_email or "").strip() or None
     user = db.get(User, user_id)
-    if user:
-        changed = False
-        if display_name and not user.display_name:
-            user.display_name = display_name
-            changed = True
-        if email and user.email != email:
-            user.email = email
-            changed = True
-        if changed:
-            db.add(user)
-            db.commit()
-            db.refresh(user)
+    if user is not None:
         return user
+    auth_user = auth_user_by_id(db, user_id)
+    if auth_user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+    display_name, email = auth_user
     user = User(id=user_id, display_name=display_name, email=email)
     db.add(user)
     try:
@@ -52,8 +46,29 @@ def get_current_user(
     return user
 
 
-def get_current_principal(
+def get_principal_for_setup(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(_resolve_user),
 ) -> Principal:
     return ensure_principal(db, user)
+
+
+def mfa_setup_required(db: Session, principal: Principal) -> bool:
+    policy = os.getenv("AUTH_MFA_MINIMUM_POLICY", "off").strip().lower()
+    enabled, confirmed = auth_mfa_state(db, principal.user.id)
+    required = policy not in {"off", "admins"} or (policy == "admins" and principal.is_admin)
+    return (required or enabled) and not (enabled and confirmed)
+
+
+def get_current_principal(
+    principal: Principal = Depends(get_principal_for_setup),
+    db: Session = Depends(get_db),
+) -> Principal:
+    require_active_member(principal)
+    if mfa_setup_required(db, principal):
+        raise HTTPException(status_code=403, detail="two_factor_setup_required")
+    return principal
+
+
+def get_current_user(principal: Principal = Depends(get_current_principal)) -> User:
+    return principal.user

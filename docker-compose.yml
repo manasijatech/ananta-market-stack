@@ -13,9 +13,11 @@ services:
     volumes:
       - ./docker/bootstrap_secrets.py:/app/bootstrap_secrets.py:ro
       - ananta_market_stack_config:/config
+      - ananta_market_stack_identity:/identity
     environment:
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      ANANTA_BACKEND_IDENTITY_SECRET: ${ANANTA_BACKEND_IDENTITY_SECRET:-}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     command: ["python", "/app/bootstrap_secrets.py"]
     logging: *bounded-logging
@@ -62,6 +64,8 @@ services:
       redis:
         condition: service_healthy
     environment:
+      AUTH_MFA_MINIMUM_POLICY: ${AUTH_MFA_MINIMUM_POLICY:-admins}
+      AUTH_DATABASE_PATH: /data/app.db
       DATABASE_URL: ${DATABASE_URL:-sqlite:////data/app.db}
       APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:-http://localhost:${BACKEND_PORT:-8000}}
       MANASIJA_API_BASE_URL: ${MANASIJA_API_BASE_URL:-https://developers.manasija.in}
@@ -86,10 +90,9 @@ services:
       DESKTOP_AUDIO_RETENTION_DAYS: ${DESKTOP_AUDIO_RETENTION_DAYS:-15}
     volumes:
       - ananta_market_stack_config:/config:ro
+      - ananta_market_stack_identity:/identity:ro
       - backend_data:/data
       - ananta_code_run:/run/ananta-code:ro
-    ports:
-      - "${BACKEND_PORT:-8000}:8000"
     healthcheck:
       test:
         - CMD-SHELL
@@ -141,7 +144,7 @@ services:
       context: ./frontend
       args:
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-${MARKET_STACK_PUBLIC_APP_URL:-http://localhost:${FRONTEND_PORT:-3000}}}
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-${MARKET_STACK_PUBLIC_API_BASE_URL:-http://localhost:${BACKEND_PORT:-8000}/api/v1}}
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-/api/v1}
         MARKET_STACK_API_INTERNAL_URL: ${MARKET_STACK_API_INTERNAL_URL:-http://backend:8000/api/v1}
         BUILD_SHA: ${BUILD_SHA:-local}
     depends_on:
@@ -153,19 +156,23 @@ services:
       PORT: 3000
       HOSTNAME: 0.0.0.0
       AUTH_DATABASE_PATH: /data/app.db
+      AUTH_MFA_MINIMUM_POLICY: ${AUTH_MFA_MINIMUM_POLICY:-admins}
+      AUTH_SIGNUP_MODE: ${AUTH_SIGNUP_MODE:-open}
+      AUTH_BOOTSTRAP_TOKEN: ${AUTH_BOOTSTRAP_TOKEN:-}
+      AUTH_PASSWORD_RESET_WEBHOOK_URL: ${AUTH_PASSWORD_RESET_WEBHOOK_URL:-}
+      AUTH_PASSWORD_RESET_WEBHOOK_SECRET: ${AUTH_PASSWORD_RESET_WEBHOOK_SECRET:-}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-${NEXT_PUBLIC_APP_URL:-${MARKET_STACK_PUBLIC_APP_URL:-http://localhost:${FRONTEND_PORT:-3000}}}}
       BETTER_AUTH_TRUSTED_ORIGINS: ${BETTER_AUTH_TRUSTED_ORIGINS:-http://localhost:${FRONTEND_PORT:-3000},http://127.0.0.1:${FRONTEND_PORT:-3000}}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-${MARKET_STACK_PUBLIC_APP_URL:-http://localhost:${FRONTEND_PORT:-3000}}}
-      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-${MARKET_STACK_PUBLIC_API_BASE_URL:-http://localhost:${BACKEND_PORT:-8000}/api/v1}}
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-/api/v1}
       MARKET_STACK_PUBLIC_APP_URL: ${MARKET_STACK_PUBLIC_APP_URL:-${NEXT_PUBLIC_APP_URL:-http://localhost:${FRONTEND_PORT:-3000}}}
-      MARKET_STACK_PUBLIC_API_BASE_URL: ${MARKET_STACK_PUBLIC_API_BASE_URL:-${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${BACKEND_PORT:-8000}/api/v1}}
+      MARKET_STACK_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-/api/v1}
       MARKET_STACK_API_INTERNAL_URL: ${MARKET_STACK_API_INTERNAL_URL:-http://backend:8000/api/v1}
       MANASIJA_API_BASE_URL: ${MANASIJA_API_BASE_URL:-https://developers.manasija.in}
     volumes:
       - ananta_market_stack_config:/config:ro
+      - ananta_market_stack_identity:/identity:ro
       - backend_data:/data
-    ports:
-      - "${FRONTEND_PORT:-3000}:3000"
     healthcheck:
       test:
         - CMD-SHELL
@@ -177,8 +184,21 @@ services:
     logging: *bounded-logging
     restart: unless-stopped
 
+  gateway:
+    image: nginx:1.30.8-alpine
+    depends_on:
+      frontend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
+    volumes:
+      - ./docker/market-gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    logging: *bounded-logging
+    restart: unless-stopped
+
 volumes:
   backend_data:
   ananta_market_stack_config:
+  ananta_market_stack_identity:
   redis_data:
   ananta_code_run:

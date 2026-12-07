@@ -12,6 +12,7 @@ from sqlalchemy import text
 from app.api.v1 import api_router
 from app.config import get_settings
 from app.logging_config import configure_logging
+from app.request_audit import RequestAuditMiddleware
 from app.services.alert_runtime import create_alert_worker_service
 from app.services.alpha_websocket import run_alpha_websocket_worker
 from app.services.alert_workflow_chat.worker_service import run_alert_workflow_chat_worker
@@ -191,7 +192,7 @@ Modular trading/data platform for multi-broker account management.
 - **Quote Cache**: Direct access to real-time quotes with optional Redis write-through.
 
 ### Documentation for Frontend Integration:
-- **X-User-Id Header**: Authenticated endpoints require an `X-User-Id` header from the frontend session.
+- **Member authentication**: Use the same-origin frontend API with an active session. The private API validates signed identity assertions from the frontend.
 - **Broker-Specific Flows**: See individual session endpoints for authentication redirects and token exchanges.
 - **Extra Payload**: Use the `extra` field in order bodies for broker-specific parameters (e.g., `instrument_token`).
 
@@ -218,6 +219,7 @@ app.add_middleware(
     expose_headers=["Last-Event-ID"],
 )
 
+app.add_middleware(RequestAuditMiddleware)
 app.include_router(api_router, prefix="/api/v1")
 
 

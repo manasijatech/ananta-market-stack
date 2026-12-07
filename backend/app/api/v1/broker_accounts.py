@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.deps import get_current_principal
 from app.schemas.broker import (
@@ -416,12 +419,27 @@ def upstox_request_token(
     return result
 
 
-@router.post("/sessions/upstox/notifier", response_model=VerifyOut, include_in_schema=True)
-async def upstox_notifier(request: Request, db: Session = Depends(get_db)) -> VerifyOut:
-    """**Public Webhook for Upstox semi-automated token delivery.**"""
-    payload = await request.json()
-    ok, err = bs_svc.consume_upstox_notifier(db, payload)
-    return build_verify_out(db, acc, ok, err or "")
+@router.post("/sessions/upstox/notifier")
+async def upstox_notifier(request: Request, db: Session = Depends(get_db)) -> dict[str, bool]:
+    """Receive and verify an Upstox approval without returning account information."""
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 16_384:
+            raise HTTPException(413, "Delivery too large.")
+        body.extend(chunk)
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        raise HTTPException(400, "Invalid delivery.") from None
+
+    def verify_and_sync() -> None:
+        account = bs_svc.consume_upstox_notifier(db, payload)
+        if account is None:
+            raise HTTPException(400, "Upstox approval could not be verified.")
+        build_verify_out(db, account, True, "")
+
+    await run_in_threadpool(verify_and_sync)
+    return {"ok": True}
 
 
 @router.post("/{account_id}/sessions/angel", response_model=VerifyOut)

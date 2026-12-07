@@ -10,13 +10,12 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { twoFactor } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
+import { authorizeSignup, bootstrapClaim } from "@/lib/auth-signup-admission";
 import { passwordResetDelivery } from "@/lib/password-reset-delivery";
 import { getPublicAppUrl } from "@/lib/runtime-config";
-
-type SqliteDatabase = {
-    exec(sql: string): unknown;
-};
 
 /** Resolves the SQLite path for standalone and dev runtimes. */
 function resolveDefaultAuthDatabasePath(): string {
@@ -29,7 +28,7 @@ function resolveDefaultAuthDatabasePath(): string {
 const databasePath = process.env.AUTH_DATABASE_PATH ?? resolveDefaultAuthDatabasePath();
 mkdirSync(dirname(databasePath), { recursive: true });
 
-const database: SqliteDatabase = new DatabaseSync(databasePath);
+const database = new DatabaseSync(databasePath);
 
 database.exec("PRAGMA busy_timeout = 30000;");
 database.exec("PRAGMA synchronous = NORMAL;");
@@ -88,6 +87,48 @@ database.exec(`
   CREATE INDEX IF NOT EXISTS "verification_identifier_idx" ON "verification" ("identifier");
 `);
 
+database.exec("BEGIN IMMEDIATE");
+try {
+    const userColumns = new Set(database.prepare('PRAGMA table_info("user")').all().map((column) => column.name));
+    if (!userColumns.has("twoFactorEnabled")) {
+        database.exec('ALTER TABLE "user" ADD COLUMN "twoFactorEnabled" INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!userColumns.has("twoFactorRecoveryConfirmed")) {
+        database.exec('ALTER TABLE "user" ADD COLUMN "twoFactorRecoveryConfirmed" INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!userColumns.has("bootstrapClaim")) {
+        database.exec('ALTER TABLE "user" ADD COLUMN "bootstrapClaim" TEXT');
+    }
+    database.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS "user_bootstrapClaim_key" ON "user" ("bootstrapClaim");
+        CREATE TABLE IF NOT EXISTS "twoFactor" (
+            "id" text PRIMARY KEY NOT NULL,
+            "secret" text NOT NULL,
+            "backupCodes" text NOT NULL,
+            "userId" text NOT NULL REFERENCES "user" ("id") ON DELETE CASCADE,
+            "verified" INTEGER NOT NULL DEFAULT 1,
+            "failedVerificationCount" INTEGER NOT NULL DEFAULT 0,
+            "lockedUntil" date
+        );
+        CREATE INDEX IF NOT EXISTS "twoFactor_userId_idx" ON "twoFactor" ("userId");
+        CREATE INDEX IF NOT EXISTS "twoFactor_secret_idx" ON "twoFactor" ("secret");
+        COMMIT;
+    `);
+} catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+}
+
+export function confirmAuthenticatorRecovery(userId: string, sessionToken: string): boolean {
+    const active = database.prepare(`
+        UPDATE "user" SET "twoFactorRecoveryConfirmed" = 1
+        WHERE id = ? AND "twoFactorEnabled" = 1
+        AND EXISTS (SELECT 1 FROM "twoFactor" WHERE "userId" = ? AND verified = 1)
+        AND EXISTS (SELECT 1 FROM "session" WHERE "userId" = ? AND token = ?)
+    `).run(userId, userId, userId, sessionToken);
+    return Number(active.changes) === 1;
+}
+
 function envValue(name: string): string {
     return (process.env[name] ?? "").trim();
 }
@@ -132,6 +173,8 @@ const trustedOrigins = Array.from(
     )
 );
 
+const authorizedSignups = new WeakMap<object, boolean>();
+
 /** Shared Better Auth instance for API routes and server session lookups. */
 export const auth = betterAuth({
     appName: "Ananta",
@@ -158,5 +201,54 @@ export const auth = betterAuth({
             generateId: "uuid"
         }
     },
-    plugins: [nextCookies()]
+    user: {
+        additionalFields: {
+            bootstrapClaim: { type: "string", required: false, input: false, returned: false, unique: true }
+        }
+    },
+    databaseHooks: {
+        user: {
+            create: {
+                before: async (user, context) => {
+                    const bootstrap = context && authorizedSignups.get(context.context);
+                    if (bootstrap == null) throw new APIError("FORBIDDEN", { message: "Account creation is unavailable." });
+                    return { data: { ...user, bootstrapClaim: bootstrap ? bootstrapClaim : null } };
+                }
+            }
+        }
+    },
+    hooks: {
+        before: createAuthMiddleware(async (context) => {
+            if (context.path === "/sign-up/email") {
+                authorizedSignups.set(context.context, await authorizeSignup(context.context.adapter, context.headers));
+                return;
+            }
+            if (context.path.startsWith("/two-factor/") && context.body?.trustDevice) {
+                throw new APIError("BAD_REQUEST", { message: "Trusted-device bypass is unavailable." });
+            }
+            if (context.path === "/two-factor/disable") {
+                const policy = envValue("AUTH_MFA_MINIMUM_POLICY").toLowerCase();
+                if (policy && policy !== "off") {
+                    throw new APIError("FORBIDDEN", { message: "This deployment requires an authenticator." });
+                }
+            }
+        }),
+        after: createAuthMiddleware(async (context) => {
+            if (context.path !== "/two-factor/verify-totp" && context.path !== "/two-factor/disable") return;
+            const current = context.context.newSession;
+            if (!current) return;
+            if (context.path === "/two-factor/disable") {
+                database.prepare('UPDATE "user" SET "twoFactorRecoveryConfirmed" = 0 WHERE id = ?')
+                    .run(current.user.id);
+                return;
+            }
+            // Enrollment rotates the setup session. Older password-only sessions
+            // cannot inherit the member's new verification state.
+            database.prepare(`
+                DELETE FROM "session" WHERE "userId" = ? AND token <> ?
+                AND EXISTS (SELECT 1 FROM "user" WHERE id = ? AND "twoFactorRecoveryConfirmed" = 0)
+            `).run(current.user.id, current.session.token, current.user.id);
+        })
+    },
+    plugins: [twoFactor({ issuer: "Ananta", skipVerificationOnEnable: false }), nextCookies()]
 });

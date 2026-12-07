@@ -19,6 +19,7 @@ import {
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
+import { connectMemberStream } from "@/lib/stream-websocket";
 import { livePriceWebSocketCandidates } from "@/lib/live-price-ws";
 import { getAlphaSymbolMetadata } from "@/service/actions/alpha/symbols";
 import { touchLiveDemandSubscriptions } from "@/service/actions/alerts";
@@ -688,6 +689,7 @@ export function WatchlistsManager({
             }
         }
 
+        const controller = new AbortController();
         let urlIndex = 0;
         let openedOnce = false;
         let switchUrl = false;
@@ -709,7 +711,7 @@ export function WatchlistsManager({
                     setLiveMessage("The watchlist is not linked to the current user.");
                     return;
                 }
-                const urls = livePriceWebSocketCandidates(userId);
+                const urls = livePriceWebSocketCandidates();
                 const url = urls[Math.min(urlIndex, Math.max(urls.length - 1, 0))];
                 if (!url) {
                     setLiveState("error");
@@ -717,7 +719,11 @@ export function WatchlistsManager({
                     return;
                 }
                 if (cancelled) return;
-                const socket = new WebSocket(url);
+                const socket = await connectMemberStream(url, "live-streams/prices/ticket", controller.signal);
+                if (cancelled) {
+                    socket.close();
+                    return;
+                }
                 liveSocketRef.current = socket;
                 socket.onopen = () => {
                     openedOnce = true;
@@ -788,6 +794,7 @@ export function WatchlistsManager({
         connect();
         return () => {
             cancelled = true;
+            controller.abort();
             if (reconnectTimer) clearTimeout(reconnectTimer);
             if (liveFlushTimerRef.current) clearTimeout(liveFlushTimerRef.current);
             liveSocketRef.current?.close();

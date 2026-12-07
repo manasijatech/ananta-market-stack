@@ -3,34 +3,14 @@ import "server-only";
 import { headers } from "next/headers";
 import { cache } from "react";
 import { auth } from "@/lib/auth";
-import { getInternalApiBaseUrl, getPublicApiBaseUrl } from "@/lib/runtime-config";
+import { isInternalIdentityHeader, signBackendIdentity } from "@/lib/backend-identity";
+import { getInternalApiBaseUrl } from "@/lib/runtime-config";
 
-function absoluteFallbackApiBaseUrl(apiBaseUrl: string): string | null {
-    const fallbackApiBaseUrl = getPublicApiBaseUrl();
-    if (fallbackApiBaseUrl === apiBaseUrl) {
-        return null;
-    }
-
-    try {
-        const url = new URL(fallbackApiBaseUrl);
-        return url.protocol === "http:" || url.protocol === "https:" ? fallbackApiBaseUrl : null;
-    } catch {
-        return null;
-    }
-}
-
-async function fetchBackend(path: string, init: RequestInit): Promise<Response> {
-    // Resolve per request so a port/env change does not stick to a stale module-level URL.
-    const apiBaseUrl = getInternalApiBaseUrl();
-    try {
-        return await fetch(`${apiBaseUrl}${path}`, init);
-    } catch (error) {
-        const fallback = absoluteFallbackApiBaseUrl(apiBaseUrl);
-        if (!(error instanceof TypeError) || init.signal?.aborted || !fallback) {
-            throw error;
-        }
-        return fetch(`${fallback}${path}`, init);
-    }
+function fetchBackend(path: string, init: RequestInit): Promise<Response> {
+    const target = new URL(`${getInternalApiBaseUrl()}${path}`);
+    const headers = new Headers(init.headers);
+    signBackendIdentity(headers, init.method ?? "GET", target);
+    return fetch(target, { ...init, headers, redirect: "manual" });
 }
 
 /**
@@ -48,10 +28,6 @@ export async function getBackendHeadersForRequest(incoming: Headers): Promise<He
 
     if (session?.user) {
         requestHeaders.set("X-User-Id", session.user.id);
-        requestHeaders.set("X-User-Email", session.user.email);
-        if (session.user.name) {
-            requestHeaders.set("X-User-Name", session.user.name);
-        }
     }
 
     if (session?.session?.token) {
@@ -86,7 +62,7 @@ export async function fetchFastApiWithHeaders(
     const headersFromInit = new Headers(init.headers);
 
     headersFromInit.forEach((value, key) => {
-        authHeaders.set(key, value);
+        if (!isInternalIdentityHeader(key)) authHeaders.set(key, value);
     });
 
     return fetchBackend(path, {
@@ -97,9 +73,5 @@ export async function fetchFastApiWithHeaders(
 }
 
 export async function fetchFastApiPublic(path: string, init: RequestInit = {}): Promise<Response> {
-    return fetchBackend(path, {
-        ...init,
-        headers: init.headers,
-        cache: init.cache ?? "no-store"
-    });
+    return fetchFastApiWithHeaders(path, new Headers(), init);
 }

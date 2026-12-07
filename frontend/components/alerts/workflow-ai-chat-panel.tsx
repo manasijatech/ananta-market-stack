@@ -13,7 +13,6 @@ import type { OpenRouterModel } from "@/service/actions/llm-models";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { SimpleSelect } from "@/components/ui/simple-select";
-import { getPublicApiBaseUrl } from "@/lib/runtime-config";
 import { cn } from "@/lib/utils";
 import {
     applyAlertWorkflowChatSnapshot,
@@ -586,11 +585,11 @@ export function WorkflowAiChatPanel({
             let latestSequence = afterSequence;
             let reconnectAfterClose = false;
             const params = new URLSearchParams({ after_sequence: String(afterSequence) });
-            const url = `${getPublicApiBaseUrl()}/alert-workflow-chat/runs/${runId}/stream?${params.toString()}`;
+            const url = `/api/v1/alert-workflow-chat/runs/${runId}/stream?${params.toString()}`;
             try {
                 const response = await fetch(url, {
                     cache: "no-store",
-                    headers: { Accept: "text/event-stream", "X-User-Id": user.id },
+                    headers: { Accept: "text/event-stream" },
                     signal: controller.signal
                 });
                 if (!response.ok || !response.body) throw new Error("Could not open workflow chat stream.");

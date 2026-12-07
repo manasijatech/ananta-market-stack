@@ -2,66 +2,17 @@ import { NextResponse, type NextRequest } from "next/server";
 import { fetchFastApi } from "@/lib/fastapi";
 import { getPublicAppUrl } from "@/lib/runtime-config";
 
-async function parseResponse(response: Response): Promise<unknown> {
-    const text = await response.text();
-    if (!text) {
-        return null;
-    }
-    try {
-        return JSON.parse(text) as unknown;
-    } catch {
-        return { detail: text };
-    }
-}
-
-function errorMessage(payload: unknown, fallback: string): string {
-    if (payload && typeof payload === "object" && "detail" in payload && typeof payload.detail === "string") {
-        return payload.detail;
-    }
-    return fallback;
-}
-
-function redirectOrigin(request: NextRequest, callbackUrl: URL): string {
-    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-    const host = forwardedHost ?? request.headers.get("host") ?? "";
-    const forwardedProto =
-        request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ?? callbackUrl.protocol.replace(":", "");
-
-    if (host) {
-        const origin = new URL(`${forwardedProto}://${host}`);
-        if (origin.hostname === "0.0.0.0" || origin.hostname === "::") {
-            origin.hostname = "localhost";
-        }
-        if (!origin.port && callbackUrl.port) {
-            origin.port = callbackUrl.port;
-        }
-        return origin.origin;
-    }
-
-    if (callbackUrl.hostname === "0.0.0.0" || callbackUrl.hostname === "::") {
-        callbackUrl.hostname = "localhost";
-        return callbackUrl.origin;
-    }
-
-    return getPublicAppUrl();
-}
-
-function settingsRedirectUrl(request: NextRequest, callbackUrl: URL): URL {
-    const redirectUrl = new URL("/settings", redirectOrigin(request, callbackUrl));
-    redirectUrl.hash = "mcp";
-    return redirectUrl;
-}
-
 export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
     const oauthError = url.searchParams.get("error");
-    const redirectUrl = settingsRedirectUrl(request, url);
+    const redirectUrl = new URL("/settings", getPublicAppUrl());
+    redirectUrl.hash = "mcp";
 
     if (oauthError) {
         redirectUrl.searchParams.set("mcp_auth", "error");
-        redirectUrl.searchParams.set("message", oauthError);
+        redirectUrl.searchParams.set("message", "The authorization server rejected the request.");
         return NextResponse.redirect(redirectUrl);
     }
 
@@ -75,11 +26,10 @@ export async function GET(request: NextRequest) {
         method: "POST",
         body: JSON.stringify({ code, state })
     });
-    const payload = await parseResponse(response);
 
     if (!response.ok) {
         redirectUrl.searchParams.set("mcp_auth", "error");
-        redirectUrl.searchParams.set("message", errorMessage(payload, "Could not complete MCP authentication."));
+        redirectUrl.searchParams.set("message", "Could not complete MCP authentication. Restart from Settings.");
         return NextResponse.redirect(redirectUrl);
     }
 

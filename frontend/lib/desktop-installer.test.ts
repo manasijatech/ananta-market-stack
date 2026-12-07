@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { desktopInstaller } from "./desktop-installer";
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), fetch: vi.fn<typeof fetch>() }));
+vi.mock("server-only", () => ({}));
+
 vi.mock("@/lib/fastapi", () => ({ getBackendHeadersForRequest: mocks.auth }));
 
 const VERSION = "0.1.0";

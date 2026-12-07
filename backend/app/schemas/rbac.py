@@ -17,6 +17,7 @@ class PrincipalOut(BaseModel):
     status: str
     permissions: list[str]
     is_admin: bool
+    two_factor_setup_required: bool = False
 
 
 class WorkspaceMemberOut(BaseModel):

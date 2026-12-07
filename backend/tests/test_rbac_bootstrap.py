@@ -3,7 +3,8 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-from app.deps import _header_user_id
+from app.deps import verified_member_id
+from starlette.requests import Request
 from app.services import rbac
 from db.models import User, Workspace, WorkspaceMember
 from db.session import Base
@@ -11,7 +12,7 @@ from db.session import Base
 
 def test_missing_user_header_is_rejected():
     with pytest.raises(HTTPException) as caught:
-        _header_user_id(None)
+        verified_member_id(Request({"type": "http", "headers": [], "method": "GET", "raw_path": b"/api/v1/rbac/me"}))
 
     assert getattr(caught.value, "status_code", None) == 401
 

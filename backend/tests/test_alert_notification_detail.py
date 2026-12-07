@@ -74,7 +74,8 @@ def test_historical_alert_resolves_only_for_its_owner_with_view_permission(tmp_p
         assert report.json()["message"] == "Occurrence 0"
         assert report.json()["is_read"] is False
         assert client.get("/alert-notifications/unread-count").status_code == 401
-        assert client.get(path, headers=headers("other")).status_code == 404
+        assert client.get(path, headers=headers("other")).status_code == 401
+        assert client.get(path, headers=headers("other", claimed="other")).status_code == 404
         permissions.clear()
         assert client.get(path, headers=headers("owner")).status_code == 403
     with Session(engine) as db:

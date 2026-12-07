@@ -14,7 +14,6 @@ import {
     sortBrokerChatSessions,
     textPayload
 } from "@/lib/adaptive-workspace/chat-events";
-import { getPublicApiBaseUrl } from "@/lib/runtime-config";
 import { providerSupportsReasoningEffort } from "@/lib/llm-reasoning-effort";
 import { isTransientChatStreamError } from "@/lib/chat-stream-errors";
 import { createAdaptiveWorkspaceSnapshot } from "@/service/actions/adaptive-workspace";
@@ -261,11 +260,11 @@ export function useAdaptiveWorkspaceChat({
                 include_tool_outputs: String(ADAPTIVE_INCLUDE_TOOL_OUTPUTS),
                 include_reasoning: String(ADAPTIVE_INCLUDE_REASONING)
             });
-            const url = `${getPublicApiBaseUrl()}/broker-chat/runs/${runId}/stream?${params.toString()}`;
+            const url = `/api/v1/broker-chat/runs/${runId}/stream?${params.toString()}`;
             try {
                 const response = await fetch(url, {
                     cache: "no-store",
-                    headers: { Accept: "text/event-stream", "X-User-Id": user.id },
+                    headers: { Accept: "text/event-stream" },
                     signal: controller.signal
                 });
                 if (!response.ok || !response.body) {

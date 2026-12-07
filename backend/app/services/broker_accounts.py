@@ -528,6 +528,11 @@ def apply_upstox_session(db: Session, acc: BrokerAccount, code: str) -> tuple[bo
     )
     if err or not tok:
         return False, err or "failed"
+    identity = upstox_auth.profile_identity(tok)
+    if not identity or (row.session_user_id_cipher and decrypt_value(row.session_user_id_cipher) != identity):
+        return False, "Upstox returned a different or unverifiable account."
+    row.session_user_id_cipher = encrypt_value(identity)
+    row.token_request_expires_at = None
     row.access_token_cipher = encrypt_value(tok)
     row.access_token_generated_at = datetime.now(tz=UTC)
     acc.last_error = None

@@ -4,11 +4,10 @@ function withTrailingSlash(value: string): string {
     return value.endsWith("/") ? value : `${value}/`;
 }
 
-function websocketUrl(apiRoot: string, userId: string): string | null {
+function websocketUrl(apiRoot: string): string | null {
     try {
         const url = new URL("live-streams/prices/ws", withTrailingSlash(apiRoot));
-        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-        url.searchParams.set("user_id", userId);
+        url.protocol = ["https:", "wss:"].includes(url.protocol) ? "wss:" : "ws:";
         url.searchParams.set("scope", "client");
         return url.toString();
     } catch {
@@ -23,20 +22,20 @@ function websocketUrl(apiRoot: string, userId: string): string | null {
  * keeps working. Local next-dev / standalone on :3004 cannot upgrade, so the
  * absolute `NEXT_PUBLIC_API_BASE_URL` backend is tried next.
  */
-export function livePriceWebSocketCandidates(userId: string): string[] {
+export function livePriceWebSocketCandidates(): string[] {
     const seen = new Set<string>();
     const urls: string[] = [];
 
     function add(apiRoot: string) {
-        const next = websocketUrl(apiRoot, userId);
+        const next = websocketUrl(apiRoot);
         if (!next || seen.has(next)) return;
         seen.add(next);
         urls.push(next);
     }
 
     add(`${window.location.origin}/api/v1`);
-    const publicApi = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim();
-    if (/^https?:\/\//i.test(publicApi)) {
+    const publicApi = (process.env.NEXT_PUBLIC_WS_BASE_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "").trim();
+    if (/^(?:https?|wss?):\/\//i.test(publicApi)) {
         add(publicApi.replace(/\/+$/, ""));
     }
     return urls;

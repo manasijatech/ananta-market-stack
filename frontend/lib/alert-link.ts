@@ -18,7 +18,7 @@ export function alertReturnPath(value: unknown): string | null {
     return id ? alertLinkPath(id) : null;
 }
 
-export function alertAuthPath(route: "/auth/sign-in" | "/pending-approval", value: unknown): string {
+export function alertAuthPath(route: "/auth/sign-in" | "/auth/two-factor" | "/pending-approval", value: unknown): string {
     const next = alertReturnPath(value);
     return next ? `${route}?next=${encodeURIComponent(next)}` : route;
 }

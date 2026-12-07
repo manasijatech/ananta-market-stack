@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSock
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.deps import get_current_user
+from app.deps import get_current_principal, get_current_user
+from app.services.rbac import Principal, require_active_member
+from app.services.stream_tickets import authenticate_stream, issue_stream_ticket
 from app.schemas.alpha import (
     AlphaFeedPageOut,
     AlphaSymbolMetadataBulkRequest,
@@ -154,9 +156,17 @@ def _xread(client: redis.Redis, streams: dict[str, str]) -> list[tuple[str, list
     return client.xread(streams, block=1000, count=50)
 
 
+@router.post("/ws/ticket")
+def alpha_stream_ticket(principal: Principal = Depends(get_current_principal)) -> dict[str, str]:
+    require_active_member(principal)
+    return issue_stream_ticket("alpha", principal.user.id)
+
+
 @router.websocket("/ws")
 async def alpha_websocket_endpoint(websocket: WebSocket) -> None:
-    user_id = (websocket.query_params.get("user_id") or "").strip() or "local-dev-user"
+    user_id = await authenticate_stream(websocket, "alpha")
+    if user_id is None:
+        return
     raw_products = websocket.query_params.get("products") or ""
     products = [
         item.strip()
@@ -164,7 +174,6 @@ async def alpha_websocket_endpoint(websocket: WebSocket) -> None:
         if item.strip() in ALPHA_WS_PRODUCTS
     ] or list(ALPHA_WS_PRODUCTS)
 
-    await websocket.accept()
     client = _redis_client()
     if client is None:
         await websocket.send_json({"error": "Redis is not available for Alpha websocket fanout."})

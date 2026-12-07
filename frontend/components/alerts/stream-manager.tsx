@@ -1,5 +1,7 @@
 "use client";
 
+import { connectMemberStream } from "@/lib/stream-websocket";
+import { getPublicApiWebSocketUrl } from "@/lib/runtime-config";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode, type UIEvent } from "react";
 import { CheckCircle2, ChevronDown, Radio, Server } from "lucide-react";
 import { flattenLivePriceTick, mergeLivePriceTick, tickHasLivePrice } from "@/lib/live-price-tick";
@@ -210,6 +212,8 @@ function LivePricesPanel({ status }: { status: LiveStreamsStatus }) {
             }
         }
 
+        const controller = new AbortController();
+
         async function connect() {
             if (!visibleRows.length) {
                 setSocketState("disconnected");
@@ -227,16 +231,18 @@ function LivePricesPanel({ status }: { status: LiveStreamsStatus }) {
                     setMessage("Subscriptions are not linked to the current user");
                     return;
                 }
-                const url = new URL("/api/v1/live-streams/prices/ws", window.location.origin);
-                url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-                url.searchParams.set("user_id", userId);
+                const url = getPublicApiWebSocketUrl("live-streams/prices/ws");
                 for (const ref of visibleRows) {
                     if (ref.account_id && ref.broker_code && ref.symbol) {
                         url.searchParams.append("ref", `${ref.account_id}|${ref.broker_code}|${ref.symbol}`);
                     }
                 }
                 if (cancelled) return;
-                const socket = new WebSocket(url.toString());
+                const socket = await connectMemberStream(url, "live-streams/prices/ticket", controller.signal);
+                if (cancelled) {
+                    socket.close();
+                    return;
+                }
                 socketRef.current = socket;
                 socket.onopen = () => {
                     setSocketState("connected");
@@ -295,6 +301,7 @@ function LivePricesPanel({ status }: { status: LiveStreamsStatus }) {
         connect();
         return () => {
             cancelled = true;
+            controller.abort();
             if (reconnectTimer) clearTimeout(reconnectTimer);
             if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
             socketRef.current?.close();

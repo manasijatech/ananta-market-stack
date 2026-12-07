@@ -25,7 +25,7 @@ def test_features_endpoint_false_when_flag_off(monkeypatch):
 def test_adaptive_workspace_routes_404_when_flag_off(monkeypatch):
     _set_flag(monkeypatch, False)
     with TestClient(app) as client:
-        response = client.get("/api/v1/adaptive-workspace/templates")
+        response = client.get("/api/v1/adaptive-workspace/templates", headers={"X-User-Id": "feature-test"})
     assert response.status_code == 404
     assert response.json()["detail"] == DISABLED_DETAIL
 

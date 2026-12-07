@@ -108,13 +108,12 @@ When you touch broker behavior:
 
 See `.env.example`.
 
-## Authentication (intentionally absent for now)
+## Authentication
 
-There is **no** auth middleware yet. The API uses an optional header:
-
-- `X-User-Id` — string user id; if omitted, defaults to `local-dev-user` and auto-creates the row.
-
-**Extension point:** replace `get_current_user` in `app/deps.py` with JWT/API-key resolution, map identity to `users.id`, and keep the rest of the API unchanged.
+Member routes require signed frontend identity. Browser HTTP and event streams
+use the same-origin frontend gateway. Member WebSockets consume one-time Redis
+tickets and native desktop devices use their own pairing credentials. Keep the
+identity secret private to the frontend/backend trust boundary.
 
 ## Unified broker client (`broker/core/interface.py`)
 
@@ -136,7 +135,7 @@ Base prefix: `/api/v1`.
 | GET | `/health/redis` | Redis ping |
 | GET | `/features` | Public runtime flags (`adaptive_workspace`, default off) |
 | GET | `/brokers/supported` | Supported broker codes |
-| GET | `/users/me` | Current user (from `X-User-Id`) |
+| GET | `/users/me` | Current user from verified session |
 | POST | `/users` | Create user (explicit UUID id) |
 | GET | `/users/{user_id}` | Fetch user |
 

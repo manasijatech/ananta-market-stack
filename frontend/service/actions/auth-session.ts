@@ -42,16 +42,19 @@ export async function signInWithEmailAction(formData: FormData): Promise<void> {
         signInErrorRedirect("Enter your email and password.", next);
     }
 
+    let challenge = false;
     try {
-        await auth.api.signInEmail({
+        const result = await auth.api.signInEmail({
             body: { email, password, rememberMe },
             headers: await headers()
         });
+        challenge = Boolean(result && "twoFactorRedirect" in result && result.twoFactorRedirect);
     } catch (error) {
         const message = error instanceof Error && error.message ? error.message : "Could not sign in.";
         signInErrorRedirect(message.includes("Invalid") ? "Invalid email or password." : "Could not sign in. Try again.", next);
     }
 
+    if (challenge) redirect(alertAuthPath("/auth/two-factor", next));
     const destination = await resolvePostAuthRoute(next).catch(() => alertReturnPath(next) ? alertAuthPath("/pending-approval", next) : "/broker-connections");
     redirect(destination);
 }
