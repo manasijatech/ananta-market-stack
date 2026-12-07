@@ -43,7 +43,7 @@ export function ForgotPassword({ className }: ForgotPasswordProps) {
         const params = new URLSearchParams(window.location.search);
         if (params.get("sent") === "1") {
             setStatusMessage(
-                "If that email is on this workspace, a reset link is ready. Check this page or the frontend terminal for the local-dev link."
+                "If an account exists and password reset is available, check your email for a reset link."
             );
         }
         const error = params.get("error");
@@ -54,7 +54,7 @@ export function ForgotPassword({ className }: ForgotPasswordProps) {
 
     async function loadDevResetLink(email: string) {
         if (!email) {
-            setStatusMessage("If an account exists for that email, a reset link was created.");
+            setStatusMessage("If an account exists and password reset is available, check your email for a reset link.");
             setIsContinuing(false);
             return;
         }
@@ -64,7 +64,7 @@ export function ForgotPassword({ className }: ForgotPasswordProps) {
         }).catch(() => null);
 
         if (!response?.ok) {
-            setStatusMessage("If an account exists for that email, a reset link was created. Check the frontend terminal in local dev.");
+            setStatusMessage("If an account exists and password reset is available, check your email for a reset link.");
             setIsContinuing(false);
             return;
         }
@@ -76,7 +76,7 @@ export function ForgotPassword({ className }: ForgotPasswordProps) {
             return;
         }
 
-        setStatusMessage("If an account exists for that email, a reset link was created. Check the frontend terminal in local dev.");
+        setStatusMessage("If an account exists and password reset is available, check your email for a reset link.");
         setIsContinuing(false);
     }
 

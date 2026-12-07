@@ -70,3 +70,17 @@ Before exposing a self-hosted instance publicly:
 - Review logs before sharing them publicly; logs may contain identifiers or operational context.
 
 See [self-hosting.md](self-hosting.md) for Docker setup, updates, backups, and troubleshooting.
+
+## Password reset delivery
+
+Without a configured delivery webhook, email password reset is unavailable in production.
+Configure `AUTH_PASSWORD_RESET_WEBHOOK_URL` with an approved HTTPS endpoint and
+`AUTH_PASSWORD_RESET_WEBHOOK_SECRET` with a shared random value of at least 32 characters.
+The POST contains the recipient, reset URL and token. The receiver should verify the
+hexadecimal HMAC-SHA256 in `X-Ananta-Signature` over `X-Ananta-Timestamp`, a period,
+and the exact request body. Reject stale timestamps and keep reset links and tokens
+out of receiver logs. Reset links expire after 15 minutes and a successful password
+reset revokes the account's existing sessions.
+
+For a trusted local development instance, `AUTH_DEV_RESET_LINKS=true` enables the
+local reset-link viewer when no webhook is configured. Keep that instance private.

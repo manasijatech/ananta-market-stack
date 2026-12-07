@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { extractResetPasswordToken, resetPasswordPagePath } from "@/lib/auth-reset";
+import { getPublicAppUrl } from "@/lib/runtime-config";
 import { getDevPasswordResetLink } from "@/lib/dev-password-reset-links";
 import { resolvePostAuthRoute } from "@/service/actions/auth-routing";
 
@@ -63,20 +64,17 @@ export async function requestPasswordResetAction(formData: FormData): Promise<vo
     }
 
     const headerList = await headers();
-    const host = headerList.get("x-forwarded-host") ?? headerList.get("host") ?? "127.0.0.1:3004";
-    const proto = headerList.get("x-forwarded-proto") ?? "http";
-    const origin = `${proto}://${host}`;
 
     try {
         await auth.api.requestPasswordReset({
             body: {
                 email,
-                redirectTo: `${origin}/auth/reset-password`
+                redirectTo: `${getPublicAppUrl()}/auth/reset-password`
             },
             headers: headerList
         });
     } catch {
-        forgotRedirect(`email=${encodeURIComponent(email)}&sent=1`);
+        forgotRedirect("sent=1");
     }
 
     const storedUrl = getDevPasswordResetLink(email);
@@ -85,7 +83,7 @@ export async function requestPasswordResetAction(formData: FormData): Promise<vo
         redirect(resetPath);
     }
 
-    forgotRedirect(`email=${encodeURIComponent(email)}&sent=1`);
+    forgotRedirect("sent=1");
 }
 
 /** Apply a new password from the reset form, including no-JS POST submissions. */

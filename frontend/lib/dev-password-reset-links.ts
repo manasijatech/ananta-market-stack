@@ -37,11 +37,12 @@ function readStore(): Record<string, ResetLinkEntry> {
 
 function writeStore(store: Record<string, ResetLinkEntry>) {
     mkdirSync(dirname(storePath), { recursive: true });
-    writeFileSync(storePath, JSON.stringify(store), "utf8");
+    writeFileSync(storePath, JSON.stringify(store), { encoding: "utf8", mode: 0o600 });
 }
 
 export function devResetLinksEnabled() {
-    return process.env.NODE_ENV !== "production" && !process.env.AUTH_PASSWORD_RESET_WEBHOOK_URL;
+    return process.env.NODE_ENV === "development" && process.env.AUTH_DEV_RESET_LINKS === "true" &&
+        !process.env.AUTH_PASSWORD_RESET_WEBHOOK_URL;
 }
 
 export function storeDevPasswordResetLink(email: string, url: string) {
