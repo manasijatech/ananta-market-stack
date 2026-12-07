@@ -1,6 +1,6 @@
 "use client";
 
-import { DesktopDownloads } from "./desktop-downloads";
+import { DesktopDownloads, installedDesktopVersion } from "./desktop-downloads";
 import type { ReactNode } from "react";
 import { useEffect, useState, useTransition } from "react";
 import { CircleHelpIcon, MonitorSpeakerIcon, Trash2Icon } from "lucide-react";
@@ -581,7 +581,7 @@ function DesktopAudioCard({
             </CardFrameHeader>
             <Card>
                 <CardPanel>
-            <DesktopDownloads onPair={onConnect} pairingPending={isPending} />
+            <DesktopDownloads devices={devices} onPair={onConnect} pairingPending={isPending} />
             {pairingStatus ? (
                 <div className="mb-4 border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary">
                     {pairingStatus}
@@ -805,7 +805,7 @@ function DesktopAudioCard({
                                 <div>
                                     <div className="text-sm font-medium">{device.label || "Ananta Audio App"}</div>
                                     <div className="text-xs text-muted-foreground">
-                                        {device.status} {device.last_seen_at ? `- seen ${new Date(device.last_seen_at).toLocaleString()}` : ""}
+                                        {device.status} · {installedDesktopVersion(device) ? `v${installedDesktopVersion(device)}` : "Version unavailable"} {device.last_seen_at ? `- seen ${new Date(device.last_seen_at).toLocaleString()}` : ""}
                                     </div>
                                 </div>
                                 {device.status === "active" ? (

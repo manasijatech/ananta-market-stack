@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import secrets
 import uuid
 from collections import defaultdict
@@ -12,13 +13,13 @@ from typing import Any
 
 import httpx
 from fastapi import WebSocket
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.services import llm_config
 from common.datetime_compat import UTC
-from db.models import AlertAudioAsset, DesktopAudioDevice, DesktopAudioPairing, UserAlertChannelDelivery, UserAlertNotification
+from db.models import AlertAudioAsset, DesktopAudioDevice, DesktopAudioPairing, User, UserAlertChannelDelivery, UserAlertNotification
 
 try:
     import edge_tts
@@ -145,6 +146,21 @@ def complete_pairing(
     if not secrets.compare_digest(row.secret_hash, _hash_secret(secret)):
         raise ValueError("pairing secret is invalid")
     now = _now()
+    # Claim the challenge atomically on SQLite and PostgreSQL. The final
+    # completion and credentials commit together.
+    claimed = db.execute(
+        update(DesktopAudioPairing)
+        .where(
+            DesktopAudioPairing.id == pairing_id,
+            DesktopAudioPairing.status == "pending",
+            DesktopAudioPairing.expires_at > now,
+        )
+        .values(status="completed")
+    )
+    if claimed.rowcount != 1:
+        raise ValueError("pairing request is expired or unavailable")
+    # Serialize distinct challenges for this user's same installation on PostgreSQL.
+    db.execute(select(User.id).where(User.id == row.user_id).with_for_update())
     metadata = metadata or {}
     install_id = str(metadata.get("install_id") or metadata.get("device_key") or "").strip()
     device = None
@@ -158,13 +174,6 @@ def complete_pairing(
             if str(candidate_metadata.get("install_id") or candidate_metadata.get("device_key") or "") == install_id:
                 device = candidate
                 break
-            if (
-                device is None
-                and not str(candidate_metadata.get("install_id") or candidate_metadata.get("device_key") or "")
-                and candidate.label == (label or "Ananta Audio App")[:128]
-                and candidate_metadata.get("platform") == metadata.get("platform")
-            ):
-                device = candidate
 
     token = secrets.token_urlsafe(48)
     if device is None:
@@ -191,12 +200,7 @@ def complete_pairing(
     ):
         candidate_metadata = _json_loads(candidate.metadata_json, {})
         same_install = install_id and str(candidate_metadata.get("install_id") or candidate_metadata.get("device_key") or "") == install_id
-        same_unclaimed_host = (
-            not str(candidate_metadata.get("install_id") or candidate_metadata.get("device_key") or "")
-            and candidate.label == device.label
-            and candidate_metadata.get("platform") == metadata.get("platform")
-        )
-        if same_install or same_unclaimed_host:
+        if same_install:
             candidate.status = "revoked"
             candidate.revoked_at = now
             db.add(candidate)
@@ -210,7 +214,13 @@ def complete_pairing(
     return {"device_id": device.id, "device_token": token, "user_id": device.user_id}
 
 
-def authenticate_device(db: Session, token: str | None) -> DesktopAudioDevice | None:
+def authenticate_device(
+    db: Session,
+    token: str | None,
+    *,
+    app_version: str | None = None,
+    app_arch: str | None = None,
+) -> DesktopAudioDevice | None:
     if not token:
         return None
     token_hash = _hash_secret(token)
@@ -222,6 +232,15 @@ def authenticate_device(db: Session, token: str | None) -> DesktopAudioDevice | 
     ).first()
     if row is None:
         return None
+    reported = {}
+    if app_version and re.fullmatch(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", app_version):
+        reported["version"] = app_version
+    if app_arch in {"x64", "arm64", "ia32", "arm"}:
+        reported["arch"] = app_arch
+    if reported:
+        metadata = _json_loads(row.metadata_json, {})
+        if isinstance(metadata, dict) and any(metadata.get(key) != value for key, value in reported.items()):
+            row.metadata_json = _json_dumps({**metadata, **reported})
     row.last_seen_at = _now()
     db.add(row)
     db.commit()
@@ -636,6 +655,31 @@ def queue_audio_for_delivery(
             )
             return True, ""
         return False, str(exc)
+
+
+def recent_delivered_history(db: Session, user_id: str) -> list[dict[str, Any]]:
+    """Restore recent desktop notification text without enqueueing playback or exposing other device assets."""
+    note = UserAlertNotification
+    delivery = UserAlertChannelDelivery
+    delivered = select(delivery.id).where(
+        delivery.notification_id == note.id,
+        delivery.channel_type == "desktop_audio",
+        delivery.status == "delivered",
+    ).exists()
+    rows = db.scalars(select(note).where(
+        note.user_id == user_id, note.created_at >= _now() - timedelta(days=7), delivered,
+    ).order_by(note.created_at.desc(), note.id.desc()).limit(75)).all()
+    return [
+        {
+            "notification_id": row.id,
+            "title": row.title[:256],
+            "message": row.message[:4000],
+            "symbol": row.symbol,
+            "created_at": (row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC)).isoformat(),
+            "is_read": row.is_read,
+        }
+        for row in rows
+    ]
 
 
 def pending_assets_for_device(db: Session, device_id: str, limit: int = 25) -> list[AlertAudioAsset]:

@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { IconArrowRight, IconBolt, IconChecklist } from "@tabler/icons-react";
+import { alertLinkId } from "@/lib/alert-link";
+import { LinkedAlert } from "@/components/alerts/linked-alert";
 import { AlertHistoryList } from "@/components/alerts/alert-history-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -342,7 +344,7 @@ function StreamReadinessPanel({ streamStatus }: { streamStatus: LiveStreamsStatu
                 ))}
                 <Link
                     className={cn(typography.muted, "inline-flex items-center gap-1 text-xs hover:text-foreground hover:underline")}
-                    href="/settings#stream-manager"
+                    href="/settings?section=stream-manager"
                 >
                     View stream diagnostics
                     <IconArrowRight className="size-3" stroke={1.8} />
@@ -373,7 +375,7 @@ function QuickActionsPanel({ enabledChannels }: { enabledChannels: number }) {
                 {enabledChannels === 0 ? (
                     <Link
                         className={cn(typography.small, "flex min-w-0 items-center gap-1 px-3 py-1 text-muted-foreground hover:text-foreground hover:underline")}
-                        href="/settings#alert-channels"
+                        href="/settings?section=alert-channels"
                     >
                         Set up delivery channels
                         <IconArrowRight className="size-3" stroke={1.8} />
@@ -478,7 +480,7 @@ function buildSetupSteps({
         {
             title: "Set up delivery channels",
             description: "Configure where alerts are sent — in-app, email, or webhook.",
-            href: "/settings#alert-channels",
+            href: "/settings?section=alert-channels",
             cta: "Configure channels",
             status: enabledChannels > 0 ? "complete" : "incomplete"
         }
@@ -568,7 +570,11 @@ function OverviewFallback() {
     );
 }
 
-export default function AlertsOverviewPage() {
+export default async function AlertsOverviewPage({ searchParams }: { searchParams: Promise<{ alertId?: string | string[] }> }) {
+    const { alertId } = await searchParams;
+    if (alertId !== undefined) {
+        return <Suspense fallback={<FeedSkeleton rows={1} />}><LinkedAlert id={alertLinkId(alertId)} /></Suspense>;
+    }
     return (
         <Suspense fallback={<OverviewFallback />}>
             <AlertsOverviewContent />

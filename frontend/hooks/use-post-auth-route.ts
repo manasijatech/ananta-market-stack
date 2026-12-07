@@ -16,11 +16,12 @@ type PostAuthRouteResult = Awaited<ReturnType<typeof resolvePostAuthRoute>>;
  */
 export function usePostAuthRoute(
     enabled = true,
-    refetchInterval?: UseQueryOptions<PostAuthRouteResult, Error, PostAuthRouteResult>["refetchInterval"]
+    refetchInterval?: UseQueryOptions<PostAuthRouteResult, Error, PostAuthRouteResult>["refetchInterval"],
+    next?: string | null
 ) {
     return useQuery({
-        queryKey: queryKeys.auth.postAuthRoute(),
-        queryFn: resolvePostAuthRoute,
+        queryKey: [...queryKeys.auth.postAuthRoute(), next ?? ""],
+        queryFn: () => resolvePostAuthRoute(next),
         enabled,
         retry: false,
         refetchInterval

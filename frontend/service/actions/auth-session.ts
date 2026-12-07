@@ -1,5 +1,6 @@
 "use server";
 
+import { alertAuthPath, alertReturnPath } from "@/lib/alert-link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -12,8 +13,10 @@ function formString(formData: FormData, key: string): string {
     return typeof value === "string" ? value.trim() : "";
 }
 
-function signInErrorRedirect(message: string): never {
-    redirect(`/auth/sign-in?error=${encodeURIComponent(message)}`);
+function signInErrorRedirect(message: string, next: string): never {
+    const params = new URLSearchParams({ error: message });
+    const path = alertAuthPath("/auth/sign-in", next);
+    redirect(`${path}${path.includes("?") ? "&" : "?"}${params}`);
 }
 
 function forgotRedirect(query: string): never {
@@ -31,10 +34,11 @@ function resetRedirect(query: string): never {
 export async function signInWithEmailAction(formData: FormData): Promise<void> {
     const email = formString(formData, "email");
     const password = formString(formData, "password");
+    const next = formString(formData, "next");
     const rememberMe = formData.get("rememberMe") === "on";
 
     if (!email || !password) {
-        signInErrorRedirect("Enter your email and password.");
+        signInErrorRedirect("Enter your email and password.", next);
     }
 
     try {
@@ -44,10 +48,10 @@ export async function signInWithEmailAction(formData: FormData): Promise<void> {
         });
     } catch (error) {
         const message = error instanceof Error && error.message ? error.message : "Could not sign in.";
-        signInErrorRedirect(message.includes("Invalid") ? "Invalid email or password." : "Could not sign in. Try again.");
+        signInErrorRedirect(message.includes("Invalid") ? "Invalid email or password." : "Could not sign in. Try again.", next);
     }
 
-    const destination = await resolvePostAuthRoute().catch(() => "/broker-connections" as const);
+    const destination = await resolvePostAuthRoute(next).catch(() => alertReturnPath(next) ? alertAuthPath("/pending-approval", next) : "/broker-connections");
     redirect(destination);
 }
 

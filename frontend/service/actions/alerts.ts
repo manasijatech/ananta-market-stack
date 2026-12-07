@@ -1,5 +1,6 @@
 "use server";
 
+import { alertLinkId } from "@/lib/alert-link";
 import { revalidatePath } from "next/cache";
 import { fetchFastApi } from "@/lib/fastapi";
 import type {
@@ -248,6 +249,15 @@ export async function getAlertNotifications(
     if (params.limit) query.set("limit", String(params.limit));
     const suffix = query.toString() ? `?${query.toString()}` : "";
     return request<AlertNotification[]>(`/alert-notifications${suffix}`);
+}
+
+export async function getAlertNotification(id: string): Promise<AlertNotification | null> {
+    const notificationId = alertLinkId(id);
+    if (!notificationId) return null;
+    const response = await fetchFastApi(`/alert-notifications/${notificationId}`);
+    if (response.status === 404 || response.status === 403) return null;
+    if (!response.ok) throw new Error("Could not load the alert.");
+    return response.json();
 }
 
 export async function getAlertUnreadCount(): Promise<AlertUnreadCount> {

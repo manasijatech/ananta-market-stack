@@ -34,15 +34,15 @@ export function AccessSetupNotice() {
             <CollapsiblePanel>
                 <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
                     Admins configure the shared Drishti API key in{" "}
-                    <Link className="text-foreground underline underline-offset-2 hover:text-primary" href="/settings#alpha">
+                    <Link className="text-foreground underline underline-offset-2 hover:text-primary" href="/settings?section=alpha">
                         Settings → Drishti
                     </Link>
                     , LLM providers in{" "}
-                    <Link className="text-foreground underline underline-offset-2 hover:text-primary" href="/settings#llm">
+                    <Link className="text-foreground underline underline-offset-2 hover:text-primary" href="/settings?section=llm">
                         Settings → LLM
                     </Link>
                     , MCP servers in{" "}
-                    <Link className="text-foreground underline underline-offset-2 hover:text-primary" href="/settings#mcp">
+                    <Link className="text-foreground underline underline-offset-2 hover:text-primary" href="/settings?section=mcp">
                         Settings → MCP
                     </Link>
                     , and usage visibility in{" "}
