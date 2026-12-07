@@ -1,7 +1,6 @@
 "use client"
 
 import {
-  type UsernameAuthClient,
   useAuth,
   useAuthPlugin,
   useIsUsernameAvailable
@@ -18,6 +17,7 @@ import {
 } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
+import type { UsernameAuthClient } from "@/lib/auth-client"
 import { usernamePlugin } from "@/lib/auth/username-plugin"
 
 /**

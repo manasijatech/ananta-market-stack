@@ -38,7 +38,7 @@ export function LinkedAccount({ account, provider }: LinkedAccountProps) {
 
   const { data: accountInfo, isPending: isLoadingInfo } = useAccountInfo(
     authClient,
-    { query: { accountId: account?.accountId } }
+    { query: { accountId: account?.id ?? "" }, enabled: Boolean(account) }
   )
 
   const { mutate: linkSocial, isPending: isLinking } = useLinkSocial(authClient)
@@ -53,9 +53,12 @@ export function LinkedAccount({ account, provider }: LinkedAccountProps) {
   const ProviderIcon = providerIcons[provider]
   const providerName = getProviderName(provider)
 
+  const providerDetails = accountInfo?.data
+  const login = providerDetails && "login" in providerDetails ? providerDetails.login : undefined
+  const username = providerDetails && "username" in providerDetails ? providerDetails.username : undefined
   const displayName =
-    accountInfo?.data?.login ||
-    accountInfo?.data?.username ||
+    (typeof login === "string" && login) ||
+    (typeof username === "string" && username) ||
     accountInfo?.user?.email ||
     accountInfo?.user?.name ||
     account?.accountId
@@ -97,7 +100,7 @@ export function LinkedAccount({ account, provider }: LinkedAccountProps) {
             className="ml-auto shrink-0"
             variant="outline"
             size="sm"
-            onClick={() => unlinkAccount({ providerId: account.providerId })}
+            onClick={() => unlinkAccount({ accountId: account.id })}
             disabled={isUnlinking}
             aria-label={localization.settings.unlinkProvider.replace(
               "{{provider}}",
