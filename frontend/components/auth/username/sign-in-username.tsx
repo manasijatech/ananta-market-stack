@@ -2,7 +2,6 @@
 
 import { authMutationKeys } from "@better-auth-ui/core"
 import {
-  type UsernameAuthClient,
   useAuth,
   useAuthPlugin,
   useFetchOptions,
@@ -28,6 +27,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
+import type { UsernameAuthClient } from "@/lib/auth-client"
 import { usernamePlugin } from "@/lib/auth/username-plugin"
 import { cn } from "@/lib/utils"
 

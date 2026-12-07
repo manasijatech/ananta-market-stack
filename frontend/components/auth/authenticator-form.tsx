@@ -35,7 +35,9 @@ export function AuthenticatorForm({ challenge, enrolled, next }: { challenge: bo
                 await finish();
             } else if (!verified && !uri) {
                 const result = await authClient.twoFactor.enable({ password });
-                if (!result.data) throw new Error("Could not set up the authenticator. Check your password.");
+                if (result.data?.method !== "totp") {
+                    throw new Error("Could not set up the authenticator. Check your password.");
+                }
                 setUri(result.data.totpURI);
                 setCodes(result.data.backupCodes);
                 setPassword("");

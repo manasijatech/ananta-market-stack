@@ -1,13 +1,10 @@
 "use client"
 
-import {
-  type UsernameAuthClient,
-  useAuth,
-  useSession
-} from "@better-auth-ui/react"
+import { useAuth, useSession } from "@better-auth-ui/react"
 import type { User } from "better-auth"
 
 import { Skeleton } from "@/components/ui/skeleton"
+import type { UsernameAuthClient } from "@/lib/auth-client"
 import { cn } from "@/lib/utils"
 import { UserAvatar } from "./user-avatar"
 
