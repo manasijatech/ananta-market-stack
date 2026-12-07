@@ -120,7 +120,7 @@ PYTHONPATH=. ./venv/bin/python -m app.workers.broker_chat
 
 ```http
 POST /api/v1/broker-chat/runs
-X-User-Id: local-dev-user
+Cookie: <authenticated frontend session cookie>
 Content-Type: application/json
 
 {

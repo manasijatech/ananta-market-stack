@@ -2,6 +2,8 @@
 
 Open Settings → Alert delivery → Desktop audio. The Ananta Audio Alerts panel shows the published installers. Choose the download for your computer, then use **Pair desktop app** to connect it. Pair each computer separately. Each has its own version and delivery receipts. When a compatible newer version is available, Alert delivery shows which connected computers can update. A paired desktop checks the same release channel on startup and every six hours, using its existing device credential. Updating requires an explicit download and restart. A revoked device loses download access. The first upgrade from desktop 0.0.1 uses the installer.
 
+The public [desktop companion downloads](https://github.com/manasijatech/ananta-market-stack/releases/tag/desktop-package-v0.1.0) include Linux x64 and Windows x64.
+
 ## Mirror the stable release
 
 Install ORAS 1.4, Python 3.11 or newer and cryptography on the operator host. All API replicas need access to the same destination at `/data/desktop-releases`. The default Docker deployment mounts its persistent volume at `/data`. A read-only bind mount also works. Set `ANANTA_DESKTOP_RELEASE_DIR` to use a different API path.

@@ -503,12 +503,13 @@ def complete_mcp_oauth_callback(
     state: str | None = Query(default=None),
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> HTMLResponse:
     if error:
         return HTMLResponse(
             "<!doctype html><html><body style='font-family:sans-serif;max-width:640px;margin:40px auto;'>"
             "<h2>MCP authentication failed</h2>"
-            f"<p>{error}</p>"
+            "<p>The authorization server rejected the request.</p>"
             "<p>You can close this tab and retry from Ananta Market Stack System Config.</p>"
             "</body></html>",
             status_code=400,
@@ -522,12 +523,12 @@ def complete_mcp_oauth_callback(
             status_code=400,
         )
     try:
-        asyncio.run(mcp_config.complete_mcp_oauth(db, state, code))
-    except Exception as exc:
+        asyncio.run(mcp_config.complete_mcp_oauth(db, state, code, user_id=user.id))
+    except Exception:
         return HTMLResponse(
             "<!doctype html><html><body style='font-family:sans-serif;max-width:640px;margin:40px auto;'>"
             "<h2>MCP authentication failed</h2>"
-            f"<p>{exc}</p>"
+            "<p>The authorization could not be completed. Restart from Settings.</p>"
             "<p>You can close this tab and retry from Ananta Market Stack System Config.</p>"
             "</body></html>",
             status_code=400,

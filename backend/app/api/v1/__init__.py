@@ -1,4 +1,7 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from starlette.requests import HTTPConnection
+
+from app.deps import verified_member_id
 
 from app.api.v1 import (
     alert_channels,
@@ -16,6 +19,7 @@ from app.api.v1 import (
     broker_ops,
     deployment,
     desktop_audio,
+    desktop_releases,
     health,
     live_streams,
     llm_usage,
@@ -29,7 +33,35 @@ from app.api.v1 import (
     adaptive_workspace,
 )
 
-api_router = APIRouter()
+# These endpoints are public metadata or have their own pairing/device/provider
+# credential. All other v1 HTTP endpoints require a trusted member assertion.
+_NON_MEMBER_ENDPOINTS = {
+    health.health,
+    health.health_redis,
+    deployment.deployment_update_status,
+    meta.get_features,
+    meta.brokers_supported,
+    market_calendar.market_status,
+    rbac.signup_status,
+    desktop_releases.available_downloads,
+    desktop_releases.signed_channel,
+    desktop_releases.installer,
+    desktop_audio.complete_pairing,
+    desktop_audio.disconnect_current,
+    desktop_audio.current_pending,
+    desktop_audio.current_history,
+    desktop_audio.current_device_event,
+    desktop_audio.get_audio,
+    broker_accounts.upstox_notifier,
+}
+
+
+def require_api_member(connection: HTTPConnection) -> None:
+    if connection.scope["type"] == "http" and connection.scope.get("endpoint") not in _NON_MEMBER_ENDPOINTS:
+        verified_member_id(connection)
+
+
+api_router = APIRouter(dependencies=[Depends(require_api_member)])
 api_router.include_router(health.router, tags=["health"])
 api_router.include_router(deployment.router, tags=["deployment"])
 api_router.include_router(meta.router, tags=["meta"])

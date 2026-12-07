@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.deps import get_current_principal
+from app.services.stream_tickets import authenticate_stream, issue_stream_ticket
 from app.schemas.broker import (
     DataCapabilitiesOut,
     HistoricalRequest,
@@ -488,9 +489,21 @@ async def data_stream_status(
     )
 
 
+@router.post("/{account_id}/data/stream/ticket")
+def broker_data_stream_ticket(
+    account_id: str,
+    db: Session = Depends(get_db),
+    principal: rbac.Principal = Depends(get_current_principal),
+) -> dict[str, str]:
+    _account(db, principal, account_id, rbac.BROKER_USE_DATA)
+    return issue_stream_ticket(f"data:{account_id}", principal.user.id)
+
+
 @router.websocket("/{account_id}/data/stream/ws")
 async def broker_data_stream(account_id: str, websocket: WebSocket) -> None:
-    user_id = (websocket.query_params.get("user_id") or "").strip() or "local-dev-user"
+    user_id = await authenticate_stream(websocket, f"data:{account_id}")
+    if user_id is None:
+        return
     db = SessionLocal()
     arrow_config: dict[str, Any] | None = None
     try:
@@ -515,7 +528,6 @@ async def broker_data_stream(account_id: str, websocket: WebSocket) -> None:
         return
     db.close()
 
-    await websocket.accept()
     await stream_registry.attach(account_id)
     subscriptions: list[dict[str, Any]] = []
     try:
@@ -750,9 +762,21 @@ async def _arrow_send_native_subscription(
         await upstream.send(json.dumps({"code": code, "mode": "quote", "quote": tokens}))
 
 
+@router.post("/{account_id}/portfolio/order-updates/ticket")
+def order_updates_stream_ticket(
+    account_id: str,
+    db: Session = Depends(get_db),
+    principal: rbac.Principal = Depends(get_current_principal),
+) -> dict[str, str]:
+    _account(db, principal, account_id, rbac.BROKER_USE_DATA)
+    return issue_stream_ticket(f"orders:{account_id}", principal.user.id)
+
+
 @router.websocket("/{account_id}/portfolio/order-updates/ws")
 async def order_updates_stream(account_id: str, websocket: WebSocket) -> None:
-    user_id = (websocket.query_params.get("user_id") or "").strip() or "local-dev-user"
+    user_id = await authenticate_stream(websocket, f"orders:{account_id}")
+    if user_id is None:
+        return
     db = SessionLocal()
     try:
         user = db.get(User, user_id)
@@ -772,7 +796,6 @@ async def order_updates_stream(account_id: str, websocket: WebSocket) -> None:
     finally:
         db.close()
 
-    await websocket.accept()
     upstream_url = f"wss://order-updates.arrow.trade?{urlencode({'appID': app_id, 'token': token})}"
     max_reconnect_attempts = 300
     for attempt in range(1, max_reconnect_attempts + 1):

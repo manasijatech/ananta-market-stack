@@ -14,7 +14,6 @@ import {
     sortBrokerChatSessions,
     textPayload
 } from "@/lib/adaptive-workspace/chat-events";
-import { getPublicApiBaseUrl } from "@/lib/runtime-config";
 import { providerSupportsReasoningEffort } from "@/lib/llm-reasoning-effort";
 import { isTransientChatStreamError } from "@/lib/chat-stream-errors";
 import { createAdaptiveWorkspaceSnapshot } from "@/service/actions/adaptive-workspace";
@@ -261,11 +260,11 @@ export function useAdaptiveWorkspaceChat({
                 include_tool_outputs: String(ADAPTIVE_INCLUDE_TOOL_OUTPUTS),
                 include_reasoning: String(ADAPTIVE_INCLUDE_REASONING)
             });
-            const url = `${getPublicApiBaseUrl()}/broker-chat/runs/${runId}/stream?${params.toString()}`;
+            const url = `/api/v1/broker-chat/runs/${runId}/stream?${params.toString()}`;
             try {
                 const response = await fetch(url, {
                     cache: "no-store",
-                    headers: { Accept: "text/event-stream", "X-User-Id": user.id },
+                    headers: { Accept: "text/event-stream" },
                     signal: controller.signal
                 });
                 if (!response.ok || !response.body) {
@@ -505,6 +504,7 @@ export function useAdaptiveWorkspaceChat({
     useEffect(() => {
         let cancelled = false;
         const refresh = () => {
+            if (document.visibilityState === "hidden") return;
             void getBrokerChatQueueHealth()
                 .then((health) => {
                     if (!cancelled) setQueueHealth(health);
@@ -514,9 +514,11 @@ export function useAdaptiveWorkspaceChat({
                 });
         };
         refresh();
+        document.addEventListener("visibilitychange", refresh);
         const interval = window.setInterval(refresh, 15000);
         return () => {
             cancelled = true;
+            document.removeEventListener("visibilitychange", refresh);
             window.clearInterval(interval);
         };
     }, []);
@@ -524,6 +526,7 @@ export function useAdaptiveWorkspaceChat({
     useEffect(() => {
         let cancelled = false;
         const refreshSessions = () => {
+            if (document.visibilityState === "hidden") return;
             void getBrokerChatSessions(80, ADAPTIVE_SESSION_QUERY)
                 .then((nextSessions) => {
                     if (!cancelled) {
@@ -534,10 +537,12 @@ export function useAdaptiveWorkspaceChat({
         };
         const onFocus = () => refreshSessions();
         window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", refreshSessions);
         const interval = window.setInterval(refreshSessions, 30000);
         return () => {
             cancelled = true;
             window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", refreshSessions);
             window.clearInterval(interval);
         };
     }, []);

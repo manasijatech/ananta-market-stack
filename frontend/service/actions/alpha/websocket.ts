@@ -1,18 +1,13 @@
 "use server";
 
-import { getAuthenticatedBackendHeaders } from "@/lib/fastapi";
-import { getPublicApiBaseUrl, getPublicAppUrl } from "@/lib/runtime-config";
-
-const apiBaseUrl = getPublicApiBaseUrl();
+import { fetchFastApi } from "@/lib/fastapi";
+import { getPublicApiWebSocketUrl } from "@/lib/runtime-config";
 
 export async function getAlphaWebSocketConfig(products: string[] = []) {
-    const headers = await getAuthenticatedBackendHeaders();
-    const userId = headers.get("X-User-Id") || "local-dev-user";
-    const url = new URL(apiBaseUrl, getPublicAppUrl());
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    url.pathname = `${url.pathname.replace(/\/+$/, "")}/alpha/ws`;
-    url.search = "";
-    url.searchParams.set("user_id", userId);
+    const response = await fetchFastApi("/alpha/ws/ticket", { method: "POST" });
+    if (!response.ok) throw new Error("Could not authorize the live connection.");
+    const { ticket } = await response.json() as { ticket: string };
+    const url = getPublicApiWebSocketUrl("alpha/ws");
     if (products.length) url.searchParams.set("products", products.join(","));
-    return { url: url.toString() };
+    return { url: url.toString(), ticket };
 }

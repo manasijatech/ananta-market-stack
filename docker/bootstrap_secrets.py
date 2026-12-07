@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 CONFIG_PATH = Path("/config/ananta-market-stack.env")
+IDENTITY_PATH = Path("/identity/backend-secret")
 
 
 def _fernet_key() -> str:
@@ -34,6 +35,17 @@ def main() -> None:
     values = _read_existing()
     values["CREDENTIAL_ENCRYPTION_KEY"] = values.get("CREDENTIAL_ENCRYPTION_KEY") or os.environ.get("CREDENTIAL_ENCRYPTION_KEY") or _fernet_key()
     values["BETTER_AUTH_SECRET"] = values.get("BETTER_AUTH_SECRET") or os.environ.get("BETTER_AUTH_SECRET") or _token()
+    if not IDENTITY_PATH.is_file():
+        secret = os.environ.get("ANANTA_BACKEND_IDENTITY_SECRET") or values.get("ANANTA_BACKEND_IDENTITY_SECRET") or _token()
+        if len(secret) < 32:
+            raise RuntimeError("Backend identity key must contain at least 32 characters")
+        IDENTITY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        # Atomic replacement also avoids exposing a partially written key.
+        temporary = IDENTITY_PATH.with_suffix(".tmp")
+        temporary.touch(mode=0o600, exist_ok=True)
+        temporary.write_text(secret, encoding="utf-8")
+        temporary.chmod(0o600)
+        temporary.replace(IDENTITY_PATH)
     values["REDIS_PASSWORD"] = values.get("REDIS_PASSWORD") or os.environ.get("REDIS_PASSWORD") or _token()
 
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)

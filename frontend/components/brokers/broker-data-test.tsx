@@ -1,5 +1,7 @@
 "use client";
 
+import { getPublicApiWebSocketUrl } from "@/lib/runtime-config";
+import { connectMemberStream } from "@/lib/stream-websocket";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { Clipboard, X } from "lucide-react";
 import {
@@ -203,10 +205,12 @@ export function BrokerDataTest({
     const [wsConnected, setWsConnected] = useState(false);
     const [isPending, startTransition] = useTransition();
     const wsRef = useRef<WebSocket | null>(null);
+    const admissionRef = useRef<AbortController | null>(null);
     const wsKeepHistoryRef = useRef(false);
 
     useEffect(() => {
         return () => {
+            admissionRef.current?.abort();
             wsRef.current?.close();
             wsRef.current = null;
         };
@@ -305,19 +309,24 @@ export function BrokerDataTest({
         });
     }
 
-    function connectSocket() {
-        if (wsRef.current || !streamStatus.websocket_enabled) {
+    async function connectSocket() {
+        if (wsRef.current || admissionRef.current || !streamStatus.websocket_enabled) return;
+        const admission = new AbortController();
+        admissionRef.current = admission;
+        const path = `broker-accounts/${encodeURIComponent(account.id)}/data/stream`;
+        let socket: WebSocket;
+        try {
+            socket = await connectMemberStream(getPublicApiWebSocketUrl(`${path}/ws`), `${path}/ticket`, admission.signal);
+        } catch (error) {
+            if (!admission.signal.aborted) setError(parseActionError(error).message);
+            return;
+        } finally {
+            admissionRef.current = null;
+        }
+        if (admission.signal.aborted) {
+            socket.close();
             return;
         }
-        // Browser traffic must enter through the public frontend/nginx origin.
-        // FastAPI may only be reachable inside Docker.
-        const url = new URL("/api/v1", window.location.origin);
-        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-        url.pathname = `${url.pathname.replace(/\/+$/, "")}/broker-accounts/${account.id}/data/stream/ws`;
-        url.search = "";
-        url.searchParams.set("user_id", account.user_id);
-        const wsUrl = url.toString();
-        const socket = new WebSocket(wsUrl);
         wsRef.current = socket;
         socket.onopen = () => setWsConnected(true);
         socket.onclose = () => {

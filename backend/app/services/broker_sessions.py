@@ -27,7 +27,7 @@ from broker.indmoney import auth as indmoney_auth
 from broker.kotak import auth as kotak_auth
 from broker.upstox import auth as upstox_auth
 from broker.zerodha import auth as zerodha_auth
-from db.models import BrokerAccount, BrokerNotification
+from db.models import BrokerAccount, BrokerNotification, UpstoxCredentials
 from db.session import SessionLocal
 
 logger = logging.getLogger(__name__)
@@ -564,78 +564,88 @@ def refresh_zerodha_session_experimental(db: Session, acc: BrokerAccount) -> tup
     ), None
 
 
+UPSTOX_APPROVAL_WINDOW = timedelta(minutes=10)
+
+
 def request_upstox_access_token(db: Session, acc: BrokerAccount) -> tuple[SessionUpstoxRequestOut | None, str | None]:
     row = acc.upstox
-    if not row:
-        return None, "missing upstox credentials"
+    if not row or not row.session_user_id_cipher:
+        return None, "Link this account through Upstox OAuth before requesting approval."
+    started = _now_utc()
+    if (pending := _as_utc(row.token_request_expires_at)) and pending > started:
+        return None, "An Upstox approval is already pending."
     payload, err = upstox_auth.request_access_token(
         api_key=decrypt_value(row.api_key_cipher),
         api_secret=decrypt_value(row.api_secret_cipher),
     )
     if err or not payload:
-        return None, err or "failed"
-    expiry_raw = payload.get("token_request_expires_at")
-    token_request_expires_at = None
-    if expiry_raw:
-        try:
-            token_request_expires_at = datetime.fromisoformat(expiry_raw.replace("Z", "+00:00"))
-            if token_request_expires_at.tzinfo is None:
-                token_request_expires_at = token_request_expires_at.replace(tzinfo=UTC)
-            else:
-                token_request_expires_at = token_request_expires_at.astimezone(UTC)
-        except ValueError:
-            token_request_expires_at = None
-    row.token_request_expires_at = token_request_expires_at
-    db.add(row)
+        return None, err or "Upstox did not confirm the request."
+    expiry = upstox_auth.provider_timestamp(payload.get("token_request_expires_at"))
+    if not expiry or expiry <= _now_utc():
+        return None, "Upstox did not return an active approval expiry."
+    row.token_request_expires_at = min(expiry, started + UPSTOX_APPROVAL_WINDOW)
+    deadline = row.token_request_expires_at
     db.commit()
-    notifier_url = _public_app_url("/api/broker-callbacks/upstox/notifier")
     return SessionUpstoxRequestOut(
         account_id=acc.id,
-        token_request_expires_at=token_request_expires_at,
-        notifier_url=notifier_url or payload.get("notifier_url"),
-        guidance=(
-            "This is Upstox's official semi-automated flow. The user approves the token "
-            "request in Upstox, and Upstox sends the token to the configured notifier webhook."
-        ),
+        token_request_expires_at=deadline,
+        notifier_url=_public_app_url("/api/broker-callbacks/upstox/notifier") or payload.get("notifier_url"),
+        guidance="Approve the request in Upstox before the displayed expiry.",
     ), None
 
 
-def consume_upstox_notifier(db: Session, payload: dict) -> tuple[bool, str]:
-    access_token = str(payload.get("access_token") or payload.get("token") or "").strip()
-    extended_token = str(payload.get("extended_token") or "").strip()
-    api_key = str(payload.get("client_id") or payload.get("api_key") or "").strip()
-    user_id = str(payload.get("user_id") or "").strip()
-    if not access_token:
-        return False, "missing access_token in Upstox notifier payload"
-    q = select(BrokerAccount).where(BrokerAccount.broker_code == "upstox")
-    accounts = list(db.scalars(q).all())
-    matched = None
-    for acc in accounts:
-        row = acc.upstox
-        if not row:
-            continue
-        if decrypt_value(row.api_key_cipher) != api_key:
-            continue
-        if row.session_user_id_cipher and user_id and decrypt_value(row.session_user_id_cipher) != user_id:
-            continue
-        matched = acc
-        break
-    if matched is None:
-        return False, "no matching Upstox account found for notifier payload"
-    row = matched.upstox
-    if row is None:
-        return False, "missing upstox credentials"
+def consume_upstox_notifier(db: Session, payload: dict) -> BrokerAccount | None:
+    if not isinstance(payload, dict) or payload.get("message_type") != "access_token" or payload.get("token_type") != "Bearer":
+        return None
+    client_id, user_id, token = (payload.get(field) for field in ("client_id", "user_id", "access_token"))
+    if not all(isinstance(value, str) and value and value.isascii() and value.isprintable() and " " not in value
+               for value in (client_id, user_id, token)):
+        return None
+    issued = upstox_auth.provider_timestamp(payload.get("issued_at"))
+    expiry = upstox_auth.provider_timestamp(payload.get("expires_at"))
     now = _now_utc()
-    row.access_token_cipher = encrypt_value(access_token)
-    row.access_token_generated_at = now
-    row.extended_token_cipher = encrypt_value(extended_token) if extended_token else None
-    row.session_user_id_cipher = encrypt_value(user_id) if user_id else row.session_user_id_cipher
-    matched.session_status = "active"
-    mark_session_healthy(db, matched, verified_at=now)
-    db.add(row)
-    db.add(matched)
+    if issued is None or expiry is None or not now - UPSTOX_APPROVAL_WINDOW <= issued <= now < expiry:
+        return None
+    creds = UpstoxCredentials
+    candidates = db.scalars(select(creds).where(creds.token_request_expires_at > now)).all()
+    matches = [
+        row for row in candidates if row.session_user_id_cipher
+        and decrypt_value(row.api_key_cipher) == client_id
+        and decrypt_value(row.session_user_id_cipher) == user_id
+    ]
+    if len(matches) != 1:
+        return None
+    row = matches[0]
+    account_id, deadline, previous = row.account_id, row.token_request_expires_at, row.access_token_generated_at
+    api_key_cipher, user_cipher = row.api_key_cipher, row.session_user_id_cipher
+    age = _as_utc(previous)
+    if (age and issued <= age) or (row.access_token_cipher and decrypt_value(row.access_token_cipher) == token):
+        return None
+    db.rollback()
+    if upstox_auth.profile_identity(token) != user_id:
+        return None
+    now = _now_utc()
+    if expiry <= now:
+        return None
+    updated = db.execute(update(creds).where(
+        creds.account_id == account_id, creds.token_request_expires_at == deadline,
+        creds.token_request_expires_at > now, creds.access_token_generated_at == previous,
+        creds.api_key_cipher == api_key_cipher, creds.session_user_id_cipher == user_cipher,
+    ).values(
+        access_token_cipher=encrypt_value(token), access_token_generated_at=issued,
+        token_request_expires_at=None, extended_token_cipher=None,
+    ))
+    if updated.rowcount != 1:
+        db.rollback()
+        return None
+    account = db.get(BrokerAccount, account_id)
+    if account is None:
+        db.rollback()
+        return None
+    _set_session_state(account, status="active", expires_at=expiry, error=None)
+    mark_session_healthy(db, account, verified_at=now)
     db.commit()
-    return True, ""
+    return account
 
 
 def start_dhan_consent(acc: BrokerAccount) -> SessionStartOut:

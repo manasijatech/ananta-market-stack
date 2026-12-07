@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlencode, urlparse
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -709,7 +709,7 @@ async def start_mcp_oauth(
 
 async def complete_mcp_oauth(db: Session, state: str, code: str, user_id: str | None = None) -> str:
     row = db.query(UserMcpServerConfig).filter(UserMcpServerConfig.oauth_state == state).first()
-    if row is None:
+    if row is None or not row.updated_at or _now() - row.updated_at > timedelta(minutes=15):
         raise ValueError("MCP OAuth state is invalid or expired.")
     if user_id is not None and row.user_id != rbac.workspace_config_owner_user_id(db, user_id):
         raise ValueError("MCP OAuth state does not belong to the current user.")
@@ -736,7 +736,17 @@ async def complete_mcp_oauth(db: Session, state: str, code: str, user_id: str | 
         request_auth = httpx.BasicAuth(row.oauth_client_id, client_secret)
     elif client_secret:
         data["client_secret"] = client_secret
-    async with httpx.AsyncClient(timeout=float(row.timeout_seconds or 15), follow_redirects=True) as client:
+    row_id = row.id
+    claimed_at = _now()
+    claimed = db.execute(update(UserMcpServerConfig).where(
+        UserMcpServerConfig.id == row_id,
+        UserMcpServerConfig.oauth_state == state,
+    ).values(oauth_state="", oauth_code_verifier_cipher="", updated_at=claimed_at))
+    if claimed.rowcount != 1:
+        db.rollback()
+        raise ValueError("MCP OAuth state is invalid or already used.")
+    db.commit()
+    async with httpx.AsyncClient(timeout=float(row.timeout_seconds or 15), follow_redirects=False) as client:
         response = await client.post(token_endpoint, data=data, auth=request_auth)
         response.raise_for_status()
         payload = response.json()
@@ -748,16 +758,22 @@ async def complete_mcp_oauth(db: Session, state: str, code: str, user_id: str | 
     expires_at = None
     if isinstance(expires_in, (int, float)) and expires_in > 0:
         expires_at = _now() + timedelta(seconds=int(expires_in))
-    row.oauth_access_token_cipher = encrypt_value(access_token)
     refresh_token = str(payload.get("refresh_token") or "").strip()
-    row.oauth_refresh_token_cipher = encrypt_value(refresh_token) if refresh_token else ""
-    row.oauth_token_expires_at = expires_at
-    row.oauth_state = ""
-    row.oauth_code_verifier_cipher = ""
-    row.oauth_authorized_at = _now()
-    row.oauth_last_error = None
-    row.updated_at = _now()
-    db.add(row)
+    updated = db.execute(update(UserMcpServerConfig).where(
+        UserMcpServerConfig.id == row_id,
+        UserMcpServerConfig.oauth_state == "",
+        UserMcpServerConfig.updated_at == claimed_at,
+    ).values(
+        oauth_access_token_cipher=encrypt_value(access_token),
+        oauth_refresh_token_cipher=encrypt_value(refresh_token) if refresh_token else "",
+        oauth_token_expires_at=expires_at,
+        oauth_authorized_at=_now(),
+        oauth_last_error=None,
+        updated_at=_now(),
+    ))
+    if updated.rowcount != 1:
+        db.rollback()
+        raise ValueError("MCP OAuth configuration changed. Restart authorization.")
     db.commit()
     return row.user_id
 

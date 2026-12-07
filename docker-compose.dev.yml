@@ -1,5 +1,11 @@
 name: ananta-market-stack-dev
 
+x-logging: &bounded-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   redis:
     image: redis:7-alpine
@@ -8,6 +14,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    logging: *bounded-logging
     restart: unless-stopped
 
   backend:
@@ -21,6 +28,7 @@ services:
       - path: .env.dev
         required: false
     environment:
+      ANANTA_BACKEND_IDENTITY_SECRET: ${ANANTA_BACKEND_IDENTITY_SECRET:?Set a random backend identity key in .env.dev}
       DATABASE_URL: ${DATABASE_URL:-sqlite:///./data/app.db}
       APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:-http://localhost:${BACKEND_PORT:-8000}}
       MANASIJA_API_BASE_URL: ${MANASIJA_API_BASE_URL:-https://developers.manasija.in}
@@ -35,6 +43,9 @@ services:
       ENABLE_IN_PROCESS_ALPHA_WS_WORKER: ${ENABLE_IN_PROCESS_ALPHA_WS_WORKER:-true}
       ENABLE_IN_PROCESS_WATCHLIST_PRESET_WORKER: ${ENABLE_IN_PROCESS_WATCHLIST_PRESET_WORKER:-true}
       ENABLE_ADAPTIVE_WORKSPACE: ${ENABLE_ADAPTIVE_WORKSPACE:-true}
+      WORKER_IDLE_MAX_SECONDS: ${WORKER_IDLE_MAX_SECONDS:-30}
+      CHAT_WORKER_IDLE_MAX_SECONDS: ${CHAT_WORKER_IDLE_MAX_SECONDS:-5}
+      BROKER_CHAT_WORKER_COUNT: ${BROKER_CHAT_WORKER_COUNT:-4}
       CHAT_TOOL_MODE: ${CHAT_TOOL_MODE:-auto}
       CHAT_TOOL_MODE_ALLOW_METADATA_OVERRIDE: ${CHAT_TOOL_MODE_ALLOW_METADATA_OVERRIDE:-false}
       CODE_SANDBOX_SOCKET: /run/ananta-code/runner.sock
@@ -55,6 +66,7 @@ services:
       watch:
         - path: ./backend/requirements.txt
           action: rebuild
+    logging: *bounded-logging
     restart: unless-stopped
 
   code-sandbox:
@@ -82,6 +94,7 @@ services:
       - KILL
     security_opt:
       - no-new-privileges:true
+    logging: *bounded-logging
     restart: unless-stopped
 
   frontend:
@@ -98,6 +111,7 @@ services:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://127.0.0.1:${BACKEND_PORT:-8000}/api/v1}
       MARKET_STACK_API_INTERNAL_URL: http://backend:8000/api/v1
       MANASIJA_API_BASE_URL: ${MANASIJA_API_BASE_URL:-https://developers.manasija.in}
+      ANANTA_BACKEND_IDENTITY_SECRET: ${ANANTA_BACKEND_IDENTITY_SECRET:?Set a random backend identity key in .env.dev}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local-docker-dev-secret-change-me}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${FRONTEND_PORT:-3000}}
       BETTER_AUTH_TRUSTED_ORIGINS: ${BETTER_AUTH_TRUSTED_ORIGINS:-http://localhost:${FRONTEND_PORT:-3000},http://127.0.0.1:${FRONTEND_PORT:-3000}}
@@ -126,6 +140,7 @@ services:
           action: rebuild
         - path: ./frontend/package-lock.json
           action: rebuild
+    logging: *bounded-logging
     restart: unless-stopped
 
 volumes:

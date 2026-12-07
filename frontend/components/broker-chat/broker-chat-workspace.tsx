@@ -23,7 +23,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/simple-select";
-import { getPublicApiBaseUrl } from "@/lib/runtime-config";
 import {
     providerSupportsReasoningEffort,
     reasoningEffortSelectOptions
@@ -729,14 +728,13 @@ export function BrokerChatWorkspace({
                 include_tool_outputs: String(BROKER_CHAT_INCLUDE_TOOL_OUTPUTS),
                 include_reasoning: String(BROKER_CHAT_INCLUDE_REASONING)
             });
-            const url = `${getPublicApiBaseUrl()}/broker-chat/runs/${runId}/stream?${params.toString()}`;
+            const url = `/api/v1/broker-chat/runs/${runId}/stream?${params.toString()}`;
 
             try {
                 const response = await fetch(url, {
                     cache: "no-store",
                     headers: {
-                        Accept: "text/event-stream",
-                        "X-User-Id": user.id
+                        Accept: "text/event-stream"
                     },
                     signal: controller.signal
                 });

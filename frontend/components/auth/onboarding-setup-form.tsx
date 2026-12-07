@@ -39,6 +39,7 @@ function RequirementRow({ met, label }: { met: boolean; label: string }) {
 
 export function OnboardingSetupForm() {
     const { authClient, redirectTo, navigate } = useAuth();
+    const [bootstrapToken, setBootstrapToken] = useState("");
     const [firstName, setFirstName] = useState("");
     const [lastName, setLastName] = useState("");
     const [email, setEmail] = useState("");
@@ -106,7 +107,8 @@ export function OnboardingSetupForm() {
         signUpEmail({
             name: `${firstName.trim()} ${lastName.trim()}`,
             email: email.trim(),
-            password
+            password,
+            fetchOptions: { headers: { "x-ananta-bootstrap-token": bootstrapToken.trim() } }
         });
     }
 
@@ -140,6 +142,11 @@ export function OnboardingSetupForm() {
 
                 <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
                     <FieldGroup className="gap-5">
+                        <Field>
+                            <FieldLabel htmlFor="onboarding-setup-token">Administrator setup token</FieldLabel>
+                            <Input id="onboarding-setup-token" type="password" autoComplete="off" required
+                                value={bootstrapToken} onChange={(event) => setBootstrapToken(event.target.value)} />
+                        </Field>
                         <div className="grid gap-5 sm:grid-cols-2">
                             <Field data-invalid={!!fieldErrors.firstName}>
                                 <FieldLabel htmlFor="onboarding-first-name">First name</FieldLabel>

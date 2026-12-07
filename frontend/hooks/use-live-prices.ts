@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flattenLivePriceTick, livePriceNumber, mergeLivePriceTick } from "@/lib/live-price-tick";
+import { connectMemberStream } from "@/lib/stream-websocket";
 import { livePriceWebSocketCandidates } from "@/lib/live-price-ws";
 import { touchLiveDemandSubscriptions } from "@/service/actions/alerts";
 import type { InstrumentRef, LivePriceTick } from "@/service/types/alerts";
@@ -43,6 +44,7 @@ export function useLivePrices(demand: LivePriceDemand[], sourceId: string, userI
         let cancelled = false;
 
         async function touchDemand() {
+            if (document.visibilityState === "hidden") return;
             try {
                 const rows = await touchLiveDemandSubscriptions({
                     scopes: [{ source_id: sourceId, source_type: "adaptive_workspace" }],
@@ -76,11 +78,16 @@ export function useLivePrices(demand: LivePriceDemand[], sourceId: string, userI
             }
         }
 
+        const onVisibility = () => {
+            if (document.visibilityState === "visible") void touchDemand();
+        };
+        document.addEventListener("visibilitychange", onVisibility);
         void touchDemand();
         const handle = window.setInterval(touchDemand, 30_000);
         return () => {
             cancelled = true;
             window.clearInterval(handle);
+            document.removeEventListener("visibilitychange", onVisibility);
         };
     }, [demand, demandKey, sourceId]);
 
@@ -95,7 +102,8 @@ export function useLivePrices(demand: LivePriceDemand[], sourceId: string, userI
         let urlIndex = 0;
         let openedOnce = false;
         let switchUrl = false;
-        const urls = livePriceWebSocketCandidates(userId as string);
+        const urls = livePriceWebSocketCandidates();
+        const controller = new AbortController();
 
         function flush() {
             flushTimerRef.current = null;
@@ -122,14 +130,26 @@ export function useLivePrices(demand: LivePriceDemand[], sourceId: string, userI
             if (!flushTimerRef.current) flushTimerRef.current = setTimeout(flush, 200);
         }
 
-        function connect() {
+        async function connect() {
             if (!urls.length) {
                 setState("error");
                 return;
             }
             setState(openedOnce ? "disconnected" : "connecting");
             const url = urls[Math.min(urlIndex, urls.length - 1)];
-            socket = new WebSocket(url);
+            try {
+                socket = await connectMemberStream(url, "live-streams/prices/ticket", controller.signal);
+            } catch {
+                if (!cancelled) {
+                    setState("error");
+                    reconnectTimer = setTimeout(connect, 2500);
+                }
+                return;
+            }
+            if (cancelled) {
+                socket.close();
+                return;
+            }
             socket.onopen = () => {
                 openedOnce = true;
                 socket?.send(
@@ -169,6 +189,7 @@ export function useLivePrices(demand: LivePriceDemand[], sourceId: string, userI
         connect();
         return () => {
             cancelled = true;
+            controller.abort();
             if (reconnectTimer) clearTimeout(reconnectTimer);
             if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
             socket?.close();

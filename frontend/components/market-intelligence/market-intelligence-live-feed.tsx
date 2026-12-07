@@ -25,7 +25,8 @@ import type { AlphaConcall } from "@/service/types/alpha/concalls";
 import type { AlphaNewsItem } from "@/service/types/alpha/news";
 import type { AlphaSymbolMetadata } from "@/service/types/alpha/symbols";
 import { notifyAlphaCreditWarning } from "@/lib/alpha-credit-warning";
-import { getPublicApiBaseUrl } from "@/lib/runtime-config";
+import { connectMemberStream } from "@/lib/stream-websocket";
+import { getPublicApiWebSocketUrl } from "@/lib/runtime-config";
 
 const MAX_FEED_ITEMS = 200;
 
@@ -116,18 +117,8 @@ function mergeItem<T>(items: T[], item: T) {
     return [item, ...items.filter((existing) => itemKey(existing) !== nextKey)].slice(0, MAX_FEED_ITEMS);
 }
 
-function alphaWebSocketUrl(userId: string, products: string[]): string {
-    const configured = new URL(getPublicApiBaseUrl(), window.location.origin);
-    const loopbackHosts = new Set(["127.0.0.1", "localhost"]);
-    const shouldUseBrowserOrigin =
-        typeof window !== "undefined" &&
-        loopbackHosts.has(configured.hostname) &&
-        !loopbackHosts.has(window.location.hostname);
-    const url = shouldUseBrowserOrigin ? new URL(window.location.origin) : configured;
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    url.pathname = `${configured.pathname.replace(/\/+$/, "")}/alpha/ws`;
-    url.search = "";
-    url.searchParams.set("user_id", userId);
+function alphaWebSocketUrl(products: string[]): string {
+    const url = getPublicApiWebSocketUrl("alpha/ws");
     if (products.length) url.searchParams.set("products", products.join(","));
     return url.toString();
 }
@@ -211,6 +202,7 @@ export function MarketIntelligenceLiveFeed({
         }
         let socket: WebSocket | null = null;
         let cancelled = false;
+        const controller = new AbortController();
         let opened = false;
         let failedAttempts = 0;
         let reconnectTimer: number | null = null;
@@ -228,7 +220,11 @@ export function MarketIntelligenceLiveFeed({
             try {
                 if (cancelled) return;
                 setSocketError("");
-                socket = new WebSocket(alphaWebSocketUrl(user?.id ?? "local-dev-user", [...marketIntelligenceProducts]));
+                socket = await connectMemberStream(alphaWebSocketUrl([...marketIntelligenceProducts]), "alpha/ws/ticket", controller.signal);
+                if (cancelled) {
+                    socket.close();
+                    return;
+                }
 
                 socket.onopen = () => {
                     if (cancelled || !socket) return;
@@ -320,6 +316,7 @@ export function MarketIntelligenceLiveFeed({
 
         return () => {
             cancelled = true;
+            controller.abort();
             if (reconnectTimer) window.clearTimeout(reconnectTimer);
             socket?.close();
         };

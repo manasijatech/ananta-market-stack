@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { signBackendIdentity } from "@/lib/backend-identity";
 import { getBackendHeadersForRequest } from "@/lib/fastapi";
 import { getInternalApiBaseUrl } from "@/lib/runtime-config";
 
@@ -48,6 +49,7 @@ export function desktopInstaller(device: boolean) {
 
             const prefix = device ? "devices/current/" : "";
             const target = new URL(`${getInternalApiBaseUrl()}/desktop-audio/${prefix}releases/${version}/${name}`);
+            signBackendIdentity(headers, req.method, target);
             const upstream = await fetch(target, {
                 method: req.method, headers, redirect: "manual", cache: "no-store", signal: abort.signal
             });

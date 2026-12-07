@@ -42,6 +42,9 @@ export async function resolvePostAuthRoute(next?: string | null): Promise<string
             if (rbac.status !== "active") {
                 return alertAuthPath("/pending-approval", next);
             }
+            if (rbac.two_factor_setup_required) {
+                return alertAuthPath("/auth/two-factor", next);
+            }
             const destination = hasRbacPermission(rbac, "alerts.view")
                 ? alertReturnPath(next) ?? "/broker-connections" : "/broker-connections";
             if (!rbac.is_admin) {

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "@/app/api/v1/[...path]/route";
 import { getAuthenticatedBackendHeaders } from "@/lib/fastapi";
 
+vi.mock("server-only", () => ({}));
+
 vi.mock("@/lib/fastapi", () => ({
     getAuthenticatedBackendHeaders: vi.fn()
 }));

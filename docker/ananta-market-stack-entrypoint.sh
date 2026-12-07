@@ -63,6 +63,8 @@ write_generated_env() {
   mkdir -p "$CONFIG_DIR"
   existing_credential="$(env_value CREDENTIAL_ENCRYPTION_KEY)"
   existing_auth="$(env_value BETTER_AUTH_SECRET)"
+  identity_secret="$(env_value ANANTA_BACKEND_IDENTITY_SECRET)"
+  identity_secret="${identity_secret:-$(random_token)}"
   existing_redis="$(env_value REDIS_PASSWORD)"
 
   credential_key="${existing_credential:-$(random_fernet_key)}"
@@ -78,6 +80,7 @@ write_generated_env() {
     printf '%s\n' "# Back up this file with /data/app.db. Do not commit it."
     printf 'CREDENTIAL_ENCRYPTION_KEY=%s\n' "$credential_key"
     printf 'BETTER_AUTH_SECRET=%s\n' "$auth_secret"
+    printf 'ANANTA_BACKEND_IDENTITY_SECRET=%s\n' "$identity_secret"
     if [ -n "$redis_password" ]; then
       printf 'REDIS_PASSWORD=%s\n' "$redis_password"
     fi
@@ -152,35 +155,27 @@ http {
     '' close;
   }
 
+  map \$uri \$logged_path {
+    default \$uri;
+    ~^/api/auth/ /api/auth/[redacted];
+  }
+  log_format safe_access '\$remote_addr [\$time_local] "\$request_method \$logged_path" \$status \$body_bytes_sent';
+  access_log /dev/stdout safe_access;
+
   server {
     listen $PUBLIC_PORT;
     server_name _;
 
     client_max_body_size 25m;
 
-    location ~ ^/api/v1/desktop-audio/(pairing|releases|devices)(/|\$) {
-      proxy_pass http://127.0.0.1:$FRONTEND_PORT;
+    location ~ ^/api/v1/(alpha/ws|desktop-audio/ws|live-streams/prices/ws|broker-accounts/[^/]+/(data/stream|portfolio/order-updates)/ws)\$ {
+      proxy_pass http://$BACKEND_HOST:$BACKEND_PORT;
       proxy_http_version 1.1;
-      proxy_set_header Host \$http_host;
-      proxy_set_header X-Forwarded-Host \$http_host;
-      proxy_set_header X-Real-IP \$remote_addr;
-      proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-      proxy_set_header X-Forwarded-Proto \$scheme;
-      proxy_read_timeout 3600s;
-      proxy_send_timeout 3600s;
-      proxy_buffering off;
-    }
-
-    location /api/v1/ {
-      proxy_pass http://$BACKEND_HOST:$BACKEND_PORT/api/v1/;
-      proxy_http_version 1.1;
-      proxy_set_header Host \$http_host;
-      proxy_set_header X-Forwarded-Host \$http_host;
-      proxy_set_header X-Real-IP \$remote_addr;
-      proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-      proxy_set_header X-Forwarded-Proto \$scheme;
       proxy_set_header Upgrade \$http_upgrade;
       proxy_set_header Connection \$connection_upgrade;
+      proxy_set_header X-User-Id "";
+      proxy_set_header X-Identity-Signature "";
+      proxy_set_header X-Market-Stack-Session "";
       proxy_read_timeout 3600s;
       proxy_send_timeout 3600s;
       proxy_buffering off;
@@ -247,6 +242,7 @@ write_generated_env
 load_generated_env
 
 export DATABASE_URL="${DATABASE_URL:-sqlite:///$DATA_DIR/app.db}"
+export AUTH_MFA_MINIMUM_POLICY="${AUTH_MFA_MINIMUM_POLICY:-admins}"
 export AUTH_DATABASE_PATH="${AUTH_DATABASE_PATH:-$DATA_DIR/app.db}"
 export ALLOW_INSECURE_DEV_CREDENTIALS="${ALLOW_INSECURE_DEV_CREDENTIALS:-false}"
 export MARKET_STACK_API_INTERNAL_URL="${MARKET_STACK_API_INTERNAL_URL:-http://$BACKEND_HOST:$BACKEND_PORT/api/v1}"
@@ -279,7 +275,7 @@ else
 fi
 
 cd /app/backend
-python -m uvicorn app.main:app --host "$BACKEND_HOST" --port "$BACKEND_PORT" &
+python -m uvicorn app.main:app --host "$BACKEND_HOST" --port "$BACKEND_PORT" --no-access-log &
 BACKEND_PID="$!"
 
 wait_for_backend

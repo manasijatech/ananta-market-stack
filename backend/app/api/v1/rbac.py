@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.deps import get_current_principal
+from app.deps import get_current_principal, get_principal_for_setup, mfa_setup_required
 from app.schemas.rbac import (
     BrokerAccountGrantOut,
     BrokerAccountGrantUpdateIn,
@@ -20,6 +21,7 @@ from app.schemas.rbac import (
     WorkspaceOut,
 )
 from app.services import rbac as rbac_svc
+from app.services.audit_export import workspace_audit_export
 from db.models import BrokerAccount, BrokerAccountGrant, Role, RolePermission, User
 from db.session import get_db
 
@@ -117,8 +119,13 @@ def signup_status(db: Session = Depends(get_db)) -> SignupStatusOut:
 
 
 @router.get("/me", response_model=PrincipalOut)
-def me(principal: rbac_svc.Principal = Depends(get_current_principal)) -> PrincipalOut:
-    return _principal_out(principal)
+def me(
+    principal: rbac_svc.Principal = Depends(get_principal_for_setup),
+    db: Session = Depends(get_db),
+) -> PrincipalOut:
+    result = _principal_out(principal)
+    result.two_factor_setup_required = principal.membership.status == "active" and mfa_setup_required(db, principal)
+    return result
 
 
 @router.get("/members", response_model=list[WorkspaceMemberOut])
@@ -236,3 +243,16 @@ def upsert_account_grant(
         permissions=body.permissions,
     )
     return _grant_out(db, grant)
+
+
+@router.get("/audit/export")
+def audit_export(
+    db: Session = Depends(get_db), principal: rbac_svc.Principal = Depends(get_current_principal)
+) -> JSONResponse:
+    if not principal.is_admin:
+        raise HTTPException(403, detail="Only administrators may export workspace audit receipts.")
+    export = workspace_audit_export(db, principal.workspace.id)
+    rbac_svc.audit(db, principal=principal, action="audit.export", resource_type="workspace",
+                   resource_id=principal.workspace.id, metadata={"event_count": len(export["events"])})
+    db.commit()
+    return JSONResponse(export, headers={"Cache-Control": "no-store"})

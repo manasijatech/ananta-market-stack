@@ -55,19 +55,9 @@ export async function redirectIfAuthenticated(next?: string | null): Promise<voi
  */
 export async function requireActiveWorkspace(): Promise<RbacPrincipal> {
     await requireSession();
-
-    try {
-        const principal = await getRbacMe();
-
-        if (principal.status !== "active") {
-            redirect(alertAuthPath("/pending-approval", (await headers()).get("x-ananta-alert-return")));
-        }
-
-        return principal;
-    } catch {
-        // Keep the Better Auth session. Sending a signed-in user to /auth/sign-in
-        // races the edge proxy (cookie present → bounce back to /broker-connections)
-        // and produces ERR_TOO_MANY_REDIRECTS when RBAC is temporarily unavailable.
-        redirect(alertAuthPath("/pending-approval", (await headers()).get("x-ananta-alert-return")));
-    }
+    const next = (await headers()).get("x-ananta-alert-return");
+    const principal = await getRbacMe().catch(() => null);
+    if (principal?.status !== "active") redirect(alertAuthPath("/pending-approval", next));
+    if (principal.two_factor_setup_required) redirect(alertAuthPath("/auth/two-factor", next));
+    return principal;
 }

@@ -10,6 +10,7 @@ export interface RbacPrincipal {
     status: "active" | "pending" | "disabled" | string;
     permissions: string[];
     is_admin: boolean;
+    two_factor_setup_required?: boolean;
 }
 
 export interface WorkspaceMember {

@@ -11,7 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSock
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.deps import get_current_user
+from app.deps import get_current_principal, get_current_user
+from app.services.rbac import Principal, require_active_member
+from app.services.stream_tickets import authenticate_stream, issue_stream_ticket
 from app.schemas.alert import (
     AlertReconcileReportOut,
     LiveStreamsStatusOut,
@@ -361,16 +363,23 @@ def get_live_heatmap(
     )
 
 
+@router.post("/prices/ticket")
+def live_prices_ticket(principal: Principal = Depends(get_current_principal)) -> dict[str, str]:
+    require_active_member(principal)
+    return issue_stream_ticket("prices", principal.user.id)
+
+
 @router.websocket("/prices/ws")
 async def live_prices_websocket(websocket: WebSocket) -> None:
-    user_id = (websocket.query_params.get("user_id") or "").strip() or "local-dev-user"
+    user_id = await authenticate_stream(websocket, "prices")
+    if user_id is None:
+        return
     requested_refs = {
         parsed
         for raw_ref in websocket.query_params.getlist("ref")
         if (parsed := _parse_price_ref(raw_ref))
     }
     client_scoped = (websocket.query_params.get("scope") or "").strip().lower() == "client"
-    await websocket.accept()
     if client_scoped:
         try:
             message = await asyncio.wait_for(websocket.receive_json(), timeout=5.0)
